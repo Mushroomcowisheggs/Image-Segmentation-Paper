@@ -1,7 +1,17 @@
+import argparse
 import os
+from pathlib import Path
 import numpy as np
 import openslide
 from PIL import Image
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
 
 class PatchExtractor:
     def __init__(self, slide_path, output_folder):
@@ -66,10 +76,28 @@ class PatchExtractor:
         self.slide.close()
 
 
-# Usage as per the path
-slide_path1 = r"Path of slide"
-output_folder = r"output path"
+def parse_args():
+    parser = argparse.ArgumentParser(description="Extract WSI patches for the lobule segmentation model.")
+    parser.add_argument(
+        "--slide-path",
+        type=Path,
+        default=DATASET_ROOT
+        / "Testing WSIs"
+        / "testndp"
+        / "SSES2021 10 LIVER 12 7 21_J-21-153_2_Pig_GS 1-10000 + PSR_RUN12__Liver LL 0h_VAB.ndpi",
+        help="Path to the input .ndpi whole-slide image.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "lobule_patches",
+        help="Directory to save extracted TIFF patches.",
+    )
+    return parser.parse_args()
 
-patch_extractor = PatchExtractor(slide_path1, output_folder)
-patch_extractor.extract_patches()
-patch_extractor.close()
+
+if __name__ == "__main__":
+    args = parse_args()
+    patch_extractor = PatchExtractor(str(args.slide_path), str(args.output_dir))
+    patch_extractor.extract_patches()
+    patch_extractor.close()

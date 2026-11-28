@@ -1,0 +1,41 @@
+# Whitelist-based .gitignore for Image-Segmentation-Paper (2)
+# Ignore everything by default
+*
+
+# Allow directory traversal
+!*/
+
+# Whitelist source code, documentation, and reference annotations
+!.gitignore
+!*.md
+!*.py
+!Dataset/**/*.csv
+!Dataset/**/*.xml
+!logs_baselineunet.txt
+!logs_lobulemodel.txt
+
+# Explicitly ignore intermediate artifacts, caches, outputs, and local weights/images
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.idea/
+.vscode/
+build/
+dist/
+*.egg-info/
+/outputs/
+/k_fold_results/
+/medical_structure_plots/
+/logs/
+/wandb/
+*.pth
+*.pt
+*.ckpt
+*.tiff
+*.tif
+*.ndpi
+*.ndpa

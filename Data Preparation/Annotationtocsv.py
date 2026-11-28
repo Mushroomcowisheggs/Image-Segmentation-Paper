@@ -1,7 +1,17 @@
+import argparse
 import os
+from pathlib import Path
 import xml.etree.ElementTree as ET
 import pandas as pd
 import openslide
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
 
 class AnnotationParser:
     def __init__(self, xml_path, slide_path, output_csv_path):
@@ -75,14 +85,36 @@ class AnnotationParser:
 
         df['ID'] = df['ID'].astype(float)
         df = df.sort_values(by='ID')
-        os.makedirs(os.path.dirname(self.output_csv_path), exist_ok=True)
+        Path(self.output_csv_path).parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(self.output_csv_path, index=False)
 
-#xml_path and slide_path to be replaced with actual path where the .ndpi and .xml file are stored
-if __name__ == "__main__":
-    xml_path = r"Annotations.xml"
-    slide_path = r"SSES2021 14 LIVER LL 14 7 21_J-21-157_4_Pig_GS 1-10000 + PSR_RUN08_Part II_Liver LL 0h_VAB.ndpi"
-    output_csv_path = r"Annotations.csv"
 
-    parser = AnnotationParser(xml_path, slide_path, output_csv_path)
+def parse_args():
+    parser = argparse.ArgumentParser(description="Convert Hamamatsu XML annotations to CSV.")
+    parser.add_argument(
+        "--xml-path",
+        type=Path,
+        default=PROJECT_ROOT / "Dataset" / "Vascular Structure Model" / "Annotations_1.xml",
+        help="Path to the input XML annotation file.",
+    )
+    parser.add_argument(
+        "--slide-path",
+        type=Path,
+        default=DATASET_ROOT
+        / "Training WSIs"
+        / "SSES2021 14 LIVER LL 14 7 21_J-21-157_4_Pig_GS 1-10000 + PSR_RUN08_Part II_Liver LL 0h_VAB.ndpi",
+        help="Path to the corresponding .ndpi whole-slide image.",
+    )
+    parser.add_argument(
+        "--output-csv",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "annotations" / "Annotations.csv",
+        help="Path to save the output CSV file.",
+    )
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    parser = AnnotationParser(str(args.xml_path), str(args.slide_path), str(args.output_csv))
     parser.parse()

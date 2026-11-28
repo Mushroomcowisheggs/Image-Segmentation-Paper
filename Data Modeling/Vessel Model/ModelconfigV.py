@@ -1,8 +1,21 @@
+import argparse
 import sys
 import os
+from pathlib import Path
 import traceback
 
 sys.stdout.reconfigure(line_buffering=True)
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_DIR.parents[1]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 try:
     import torch
@@ -12,7 +25,7 @@ try:
     from torch.utils.data import DataLoader, Dataset, random_split
     from torchvision import transforms
     import torchvision.transforms.functional as TF
-    from Basekineunet import SimpleUNet
+    from ModelV import SimpleUNet
     from PIL import Image
     import numpy as np
     import random
@@ -355,31 +368,76 @@ def split_test_data(image_paths, mask_paths, test_ratio=0.1, random_seed=42):
     
     return train_images, train_masks, test_images, test_masks
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Train 5-fold vessel segmentation U-Net.")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DATASET_ROOT / "VascularModelDataset" / "Training",
+        help="Root directory containing image and mask subdirectories.",
+    )
+    parser.add_argument(
+        "--img-subdir",
+        type=str,
+        default="patches",
+        help="Subdirectory name for input image patches inside data-dir.",
+    )
+    parser.add_argument(
+        "--mask-subdir",
+        type=str,
+        default="masks",
+        help="Subdirectory name for segmentation masks inside data-dir.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "vessel_training",
+        help="Directory to save trained checkpoints and testset.txt.",
+    )
+    parser.add_argument("--n-splits", type=int, default=5, help="Number of K-Fold splits.")
+    parser.add_argument("--batch-size", type=int, default=8, help="Batch size per GPU.")
+    parser.add_argument("--epochs", type=int, default=250, help="Number of training epochs.")
+    parser.add_argument("--lr", type=float, default=5e-4, help="Learning rate.")
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=0 if os.name == "nt" else 8,
+        help="Number of DataLoader worker processes.",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    # data_dir path needs to be changed to the directory where images folder is stored
-    data_dir = 'path'
-    
-    image_paths = sorted([os.path.join(data_dir, "images", f) for f in os.listdir(os.path.join(data_dir, "images"))])
-    mask_paths = sorted([os.path.join(data_dir, "masks", f) for f in os.listdir(os.path.join(data_dir, "masks"))])
-    
+    data_dir = str(args.data_dir)
+    output_dir = str(args.output_dir)
+    os.makedirs(output_dir, exist_ok=True)
+
+    img_dir = os.path.join(data_dir, args.img_subdir)
+    mask_dir = os.path.join(data_dir, args.mask_subdir)
+    image_paths = sorted([os.path.join(img_dir, f) for f in os.listdir(img_dir)])
+    mask_paths = sorted([os.path.join(mask_dir, f) for f in os.listdir(mask_dir)])
+
     train_images, train_masks, test_images, test_masks = split_test_data(image_paths, mask_paths, test_ratio=0.1)
-    
-    with open('testset.txt', 'w') as f:
+
+    with open(os.path.join(output_dir, 'testset.txt'), 'w') as f:
         f.write(f"# Total training samples: {len(train_images)}\n")
         f.write(f"# Total test samples: {len(test_images)}\n")
         f.write("# Test images:\n")
         for img_path in test_images:
             f.write(f"{os.path.basename(img_path)}\n")
-    
+
     k_fold_cross_validation(
         train_images=train_images,
         train_masks=train_masks,
         device=device,
-        n_splits=5,
-        batch_size=8,
-        epochs=250,
-        lr=5e-4
+        n_splits=args.n_splits,
+        batch_size=args.batch_size,
+        epochs=args.epochs,
+        lr=args.lr,
+        output_dir=output_dir,
+        num_workers=args.num_workers,
     )
 
 def evaluate_model_with_metrics(model, data_loader, device):
@@ -426,7 +484,17 @@ def evaluate_model_with_metrics(model, data_loader, device):
     
     return final_dice, final_tpr, final_iou
 
-def k_fold_cross_validation(train_images, train_masks, device, n_splits=5, batch_size=4, epochs=250, lr=5e-4):
+def k_fold_cross_validation(
+    train_images,
+    train_masks,
+    device,
+    n_splits=5,
+    batch_size=4,
+    epochs=250,
+    lr=5e-4,
+    output_dir=".",
+    num_workers=0,
+):
     dataset = LiverDataset(train_images, train_masks)
     
     kfold = KFold(n_splits=n_splits, shuffle=True, random_state=42)
@@ -442,8 +510,8 @@ def k_fold_cross_validation(train_images, train_masks, device, n_splits=5, batch
         num_gpus = torch.cuda.device_count()
         effective_batch_size = batch_size * num_gpus if num_gpus > 0 else batch_size
         
-        train_loader = DataLoader(dataset, batch_size=effective_batch_size, sampler=train_subsampler, num_workers=16)
-        val_loader = DataLoader(dataset, batch_size=effective_batch_size, sampler=val_subsampler, num_workers=16)
+        train_loader = DataLoader(dataset, batch_size=effective_batch_size, sampler=train_subsampler, num_workers=num_workers)
+        val_loader = DataLoader(dataset, batch_size=effective_batch_size, sampler=val_subsampler, num_workers=num_workers)
         
         model = SimpleUNet(n_classes=5)
         if torch.cuda.device_count() > 1:
@@ -461,7 +529,7 @@ def k_fold_cross_validation(train_images, train_masks, device, n_splits=5, batch
             fold=fold
         )
         
-        torch.save(best_model, f'best_model_{fold+1}.pth')
+        torch.save(best_model, os.path.join(output_dir, f'best_model_{fold+1}.pth'))
         
         model.load_state_dict(best_model)
         model.eval()

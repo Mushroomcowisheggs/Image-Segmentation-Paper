@@ -1,10 +1,25 @@
+import argparse
 import os
+import sys
+from pathlib import Path
 import torch
-from modellobule import BinaryUNet
 from PIL import Image
 import numpy as np
 from torchvision import transforms
 import matplotlib.pyplot as plt
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
+LOBULE_MODEL_DIR = PROJECT_ROOT / "Data Modeling" / "Lobule Model"
+if str(LOBULE_MODEL_DIR) not in sys.path:
+    sys.path.insert(0, str(LOBULE_MODEL_DIR))
+
+from ModelL import BinaryUNet
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -57,10 +72,34 @@ def convert_black_to_white(mask_dir):
     
     print(f"Completed! Converted black pixels to white in {processed_count} mask images.")
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Run lobule segmentation BinaryUNet inference on WSI patches.")
+    parser.add_argument(
+        "--input-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "patches",
+        help="Directory containing input patch images.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "lobule_pred",
+        help="Directory to save predicted lobule mask images.",
+    )
+    parser.add_argument(
+        "--model-path",
+        type=Path,
+        default=DATASET_ROOT / "Models" / "LobuleModel.pth",
+        help="Path to the trained lobule model checkpoint.",
+    )
+    return parser.parse_args()
+
+
 def main():
-    images_test_path = r"C:\Users\mehul\P2-P10-Project\data\patch4"
-    output_masks_path = r"C:\Users\mehul\P2-P10-Project\data\lobulepred4"
-    model_path = r"C:\Users\mehul\P2-P10-Project\data\LobuleModel.pth"
+    args = parse_args()
+    images_test_path = str(args.input_dir)
+    output_masks_path = str(args.output_dir)
+    model_path = str(args.model_path)
 
     if not os.path.exists(model_path):
         print(f"Model path not found: {model_path}")

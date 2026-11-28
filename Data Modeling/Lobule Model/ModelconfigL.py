@@ -1,4 +1,7 @@
+import argparse
 import os
+import sys
+from pathlib import Path
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -6,7 +9,19 @@ import torch.optim as optim
 from torch.utils.data import DataLoader, Dataset, random_split, SubsetRandomSampler
 from torchvision import transforms
 import torchvision.transforms.functional as TF
-from modellobule import BinaryUNet
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_DIR.parents[1]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from ModelL import BinaryUNet
 from PIL import Image
 import numpy as np
 import random
@@ -132,7 +147,7 @@ def iou_score(pred, target, threshold=0.5, smooth=1e-5):
     
     return iou
 
-def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-4):
+def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-4, output_dir="."):
     optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=1e-5)
     
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(
@@ -232,7 +247,7 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
             else:
                 model_state_dict = model.state_dict()
                 
-            torch.save(model_state_dict, f'best_binary_model_fold_{fold+1}.pth')
+            torch.save(model_state_dict, os.path.join(output_dir, f'best_binary_model_fold_{fold+1}.pth'))
             print(f"New best model saved! IoU: {val_iou:.4f}")
             patience_counter = 0
         else:
@@ -252,7 +267,7 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
                 'train_loss': train_loss,
                 'val_loss': val_loss,
                 'val_iou': val_iou
-            }, f'binary_checkpoint_fold_{fold+1}_epoch_{epoch+1}.pth')
+            }, os.path.join(output_dir, f'binary_checkpoint_fold_{fold+1}_epoch_{epoch+1}.pth'))
 
         if patience_counter >= patience:
             print(f"Early stopping triggered after {epoch+1} epochs")
@@ -260,14 +275,54 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
     
     return fold_results
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Train 5-fold lobule segmentation BinaryUNet.")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DATASET_ROOT / "LobuleModelDataset" / "Training",
+        help="Root directory containing lobule patch and mask subdirectories.",
+    )
+    parser.add_argument(
+        "--img-subdir",
+        type=str,
+        default="lobule_patches",
+        help="Subdirectory name for input lobule patches inside data-dir.",
+    )
+    parser.add_argument(
+        "--mask-subdir",
+        type=str,
+        default="lobule_masks",
+        help="Subdirectory name for lobule masks inside data-dir.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "lobule_training",
+        help="Directory to save fold checkpoints, metrics, and final model.",
+    )
+    parser.add_argument("--batch-size", type=int, default=1, help="Batch size.")
+    parser.add_argument("--epochs", type=int, default=100, help="Number of training epochs per fold.")
+    parser.add_argument("--lr", type=float, default=1e-4, help="Learning rate.")
+    parser.add_argument("--num-folds", type=int, default=5, help="Number of cross-validation folds.")
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=0 if os.name == "nt" else 8,
+        help="Number of DataLoader worker processes.",
+    )
+    return parser.parse_args()
+
+
 def main():
-    # Data directory - update this to your lobule data path
-    data_dir = r'/work/xi47luy'
-    batch_size = 1  # Adjust based on your GPU memory
-    epochs = 100
-    lr = 1e-4
-    num_folds = 5
-    
+    args = parse_args()
+    data_dir = str(args.data_dir)
+    batch_size = args.batch_size
+    epochs = args.epochs
+    lr = args.lr
+    num_folds = args.num_folds
+    num_workers = args.num_workers
+
     if not torch.cuda.is_available():
         print("No GPU available, using CPU")
         device = torch.device("cpu")
@@ -275,7 +330,7 @@ def main():
         device = torch.device("cuda")
         print(f"Using device: {device}")
         print(f"Number of GPUs available: {torch.cuda.device_count()}")
-    
+
     torch.backends.cudnn.benchmark = True
 
     transform = transforms.Compose([
@@ -283,15 +338,17 @@ def main():
                            std=[0.229, 0.224, 0.225])
     ])
 
-    output_dir = "./k_fold_results"
+    output_dir = str(args.output_dir)
     os.makedirs(output_dir, exist_ok=True)
 
-    image_paths = sorted([os.path.join(data_dir, "lobulepatches", f) for f in os.listdir(os.path.join(data_dir, "lobulepatches"))])
-    mask_paths = sorted([os.path.join(data_dir, "lobulemasks", f) for f in os.listdir(os.path.join(data_dir, "lobulemasks"))])
-    
+    img_dir = os.path.join(data_dir, args.img_subdir)
+    mask_dir = os.path.join(data_dir, args.mask_subdir)
+    image_paths = sorted([os.path.join(img_dir, f) for f in os.listdir(img_dir)])
+    mask_paths = sorted([os.path.join(mask_dir, f) for f in os.listdir(mask_dir)])
+
     dataset = LobuleDataset(image_paths, mask_paths, transform=transform)
 
-    fold_loaders = create_kfold_loaders(dataset, k=num_folds, batch_size=batch_size)
+    fold_loaders = create_kfold_loaders(dataset, k=num_folds, batch_size=batch_size, num_workers=num_workers)
 
     all_fold_results = []
 
@@ -323,7 +380,7 @@ def main():
             print(f"Using {torch.cuda.device_count()} GPUs for training")
             model = nn.DataParallel(model)
 
-        fold_result = train_fold(model, train_loader, val_loader, fold, device, epochs, lr)
+        fold_result = train_fold(model, train_loader, val_loader, fold, device, epochs, lr, output_dir=output_dir)
         all_fold_results.append(fold_result)
 
         torch.save(fold_result, os.path.join(output_dir, f'fold_{fold+1}_results.pth'))
@@ -365,7 +422,7 @@ def main():
         dataset,
         batch_size=batch_size,
         shuffle=True,
-        num_workers=16,
+        num_workers=num_workers,
         pin_memory=True
     )
 

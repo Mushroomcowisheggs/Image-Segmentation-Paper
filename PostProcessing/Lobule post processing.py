@@ -1,5 +1,9 @@
+import argparse
+from pathlib import Path
 import cv2
 import numpy as np
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 def create_smooth_traversal_no_holes(image_path, output_path, pathway_width=325, remove_obstacles=325):
     """Create smooth traversal paths while filling holes inside lobules"""
@@ -81,19 +85,41 @@ def create_smooth_traversal_no_holes(image_path, output_path, pathway_width=325,
     # Fill these white holes with yellow in the result image
     result[white_holes] = [255, 255, 0]
     
-    cv2.imwrite(output_path, cv2.cvtColor(result, cv2.COLOR_RGB2BGR))
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(output_path), cv2.cvtColor(result, cv2.COLOR_RGB2BGR))
     
-    print(f"Created smooth traversal with filled lobules:")
+    print("Created smooth traversal with filled lobules:")
     print(f"- Widened pathways by {pathway_width} pixels")
     print(f"- Removed obstacles up to {remove_obstacles} pixels")
-    print(f"- Filled holes in lobules")
+    print("- Filled holes in lobules")
     
     return result
 
-# Create smooth traversal without holes
-create_smooth_traversal_no_holes(
-    "/work/xi47luy/lobule1.jpg",
-    "/work/xi47luy/smooth_traversal_no_holes.jpg",
-    pathway_width=325,
-    remove_obstacles=325
-)
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Post-process stitched lobule mask to fill holes and widen pathways.")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "stitched_lobule.jpg",
+        help="Path to the input stitched lobule mask image.",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "smooth_traversal_no_holes.jpg",
+        help="Path to save the post-processed lobule image.",
+    )
+    parser.add_argument("--pathway-width", type=int, default=325, help="Dilation kernel size for white pathways.")
+    parser.add_argument("--remove-obstacles", type=int, default=325, help="Erosion kernel size for yellow obstacles.")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    create_smooth_traversal_no_holes(
+        str(args.input),
+        str(args.output),
+        pathway_width=args.pathway_width,
+        remove_obstacles=args.remove_obstacles,
+    )

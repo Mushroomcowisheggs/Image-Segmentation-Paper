@@ -1,34 +1,68 @@
-import cv2
+import argparse
 import os
+from pathlib import Path
+import cv2
 
-# Set your paths
-base_dir = r"C:\Users\mehul\P2-P10-Project\data\batchpatch4"
-mask_dir = r"C:\Users\mehul\P2-P10-Project\data\batchblended_output4"
-output_dir = r"C:\Users\mehul\P2-P10-Project\data\batchoverlay_output4"
-os.makedirs(output_dir, exist_ok=True)
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-# Loop over the base image files
-for file in os.listdir(base_dir):
-    if file.endswith(".tiff") or file.endswith(".tiff"):
-        base_path = os.path.join(base_dir, file)
-        mask_path = os.path.join(mask_dir, "mask_" + file)
 
-        if not os.path.exists(mask_path):
-            print(f"Mask not found for {file}, skipping.")
-            continue
+def parse_args():
+    parser = argparse.ArgumentParser(description="Overlay blended segmentation masks onto original WSI patches.")
+    parser.add_argument(
+        "--base-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "patches",
+        help="Directory containing original patch images.",
+    )
+    parser.add_argument(
+        "--mask-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "blended",
+        help="Directory containing blended mask images.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "overlay",
+        help="Directory to save overlay images.",
+    )
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        default=0.4,
+        help="Overlay transparency weight for the mask.",
+    )
+    return parser.parse_args()
 
-        # Read the base and mask images
-        base_img = cv2.imread(base_path)
-        mask_img = cv2.imread(mask_path)
 
-        if base_img.shape != mask_img.shape:
-            print(f"Size mismatch for {file}, skipping.")
-            continue
+def main():
+    args = parse_args()
+    base_dir = str(args.base_dir)
+    mask_dir = str(args.mask_dir)
+    output_dir = str(args.output_dir)
+    os.makedirs(output_dir, exist_ok=True)
 
-        # Blend images with transparency (alpha)
-        alpha = 0.4  # Adjust transparency here
-        overlay = cv2.addWeighted(base_img, 1 - alpha, mask_img, alpha, 0)
+    for file in os.listdir(base_dir):
+        if file.lower().endswith((".tif", ".tiff")):
+            base_path = os.path.join(base_dir, file)
+            mask_path = os.path.join(mask_dir, "mask_" + file)
 
-        # Save result
-        out_path = os.path.join(output_dir, f"overlay_{file}")
-        cv2.imwrite(out_path, overlay)
+            if not os.path.exists(mask_path):
+                print(f"Mask not found for {file}, skipping.")
+                continue
+
+            base_img = cv2.imread(base_path)
+            mask_img = cv2.imread(mask_path)
+
+            if base_img is None or mask_img is None or base_img.shape != mask_img.shape:
+                print(f"Size mismatch or unreadable image for {file}, skipping.")
+                continue
+
+            overlay = cv2.addWeighted(base_img, 1 - args.alpha, mask_img, args.alpha, 0)
+
+            out_path = os.path.join(output_dir, f"overlay_{file}")
+            cv2.imwrite(out_path, overlay)
+
+
+if __name__ == "__main__":
+    main()

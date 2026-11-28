@@ -1,10 +1,20 @@
+import argparse
 import os
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import ast
 import torch
 from PIL import Image, ImageDraw
 import openslide
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
 
 def save_image(tensor, filepath, normalize=False):
     if normalize:
@@ -169,13 +179,44 @@ class PatchMaskGenerator:
                 save_image(padded_mask, mask_path)
                 self.final_mask_paths.append(mask_path)
 
-# Paths required to be changed alternatively
+def parse_args():
+    parser = argparse.ArgumentParser(description="Generate multiclass vessel masks for WSI patches.")
+    parser.add_argument(
+        "--annotations-csv",
+        type=Path,
+        default=PROJECT_ROOT / "Dataset" / "Vascular Structure Model" / "Annotations_1.csv",
+        help="Path to the annotations CSV file.",
+    )
+    parser.add_argument(
+        "--image-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "patches",
+        help="Directory containing extracted patches.",
+    )
+    parser.add_argument(
+        "--mask-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "vessel_masks",
+        help="Directory to save generated mask images.",
+    )
+    parser.add_argument(
+        "--slide-path",
+        type=Path,
+        default=DATASET_ROOT
+        / "Training WSIs"
+        / "SSES2021 10 LIVER 12 7 21_J-21-153_4_Pig_GS 1-10000 + PSR_RUN12__Liver LL 0h_VAB.ndpi",
+        help="Path to the corresponding .ndpi whole-slide image.",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    args = parse_args()
     generator = PatchMaskGenerator(
-        annotations_csv=r"C:\Users\mehul\Image-Segmentation-Paper\Dataset\Vascular Structure Detection Model\Annotationsv.csv",
-        image_dir=r"C:\Users\mehul\P2-P10-Project\data\images\images",
-        mask_dir=r"C:\Users\mehul\P2-P10-Project\data\images\masks",
-        slide_path=r"C:\Users\mehul\Downloads\WholeSlideImage\WSI.ndpi"
+        annotations_csv=str(args.annotations_csv),
+        image_dir=str(args.image_dir),
+        mask_dir=str(args.mask_dir),
+        slide_path=str(args.slide_path),
     )
     generator.load_data()
     generator.generate_masks()

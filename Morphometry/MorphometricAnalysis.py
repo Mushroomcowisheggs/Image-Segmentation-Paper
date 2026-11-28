@@ -1,3 +1,5 @@
+import argparse
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 import cv2
@@ -5,6 +7,8 @@ from scipy.spatial.distance import cdist
 from scipy.spatial import ConvexHull
 from skimage import measure, morphology
 import os
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 def get_structure_data(image, color_definitions, lobule_image_path=None):
     """Extract structure data including centroids and measurements"""
@@ -436,15 +440,38 @@ def save_morphometric_analysis(structure_data, centroids_by_structure, regions_b
     
     return True
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Run morphometric analysis on stitched vessel and lobule masks.")
+    parser.add_argument(
+        "--lobule-image",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "smooth_traversal_no_holes.jpg",
+        help="Path to the post-processed lobule mask image.",
+    )
+    parser.add_argument(
+        "--blended-image",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "stitched_blended.jpg",
+        help="Path to the stitched blended segmentation image.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "medical_structure_plots",
+        help="Directory to save morphometric plots and CSV files.",
+    )
+    return parser.parse_args()
+
+
 def main():
-    """Run the final plotting with combined approach, large fonts, and measurements in μm"""
-    
-    # Path to the images
-    lobule_image_path = "/work/xi47luy/smooth_traversal_no_holes.jpg"
-    blended_image_path = "/work/xi47luy/blend4.jpg"
-    
+    """Run the final plotting with combined approach, large fonts, and measurements in um."""
+    args = parse_args()
+    lobule_image_path = str(args.lobule_image)
+    blended_image_path = str(args.blended_image)
+    output_dir = str(args.output_dir)
+
     # Define color definitions for structure identification
-    # Using area-based filtering in pixels²
+    # Using area-based filtering in pixels^2
     color_definitions = {
         'PV (Portal Vein)': {'color': [0, 0, 255], 'tolerance': 30, 'min_area': 5000},
         'Artery': {'color': [255, 0, 0], 'tolerance': 30, 'min_area': 600},
@@ -452,27 +479,32 @@ def main():
         'Bile Duct': {'color': [128, 0, 128], 'tolerance': 30, 'min_area': 600},
         'Central Vein': {'color': [0, 255, 0], 'tolerance': 30, 'min_area': 600}
     }
-    
+
     try:
-        # Process the blended image to get structure centroids
         print(f"Processing blended image from {blended_image_path}")
         blended_image = cv2.imread(blended_image_path)
         if blended_image is None:
             print(f"Error: Could not load image from {blended_image_path}")
             return
-        
+
         blended_image = cv2.cvtColor(blended_image, cv2.COLOR_BGR2RGB)
-        
-        # Get structure data including measurements
+
         print("Extracting structure data...")
-        centroids_by_structure, structure_data, regions_by_structure = get_structure_data(blended_image, color_definitions, lobule_image_path)
-        
-        # Create and save morphometric analysis plots
+        centroids_by_structure, structure_data, regions_by_structure = get_structure_data(
+            blended_image, color_definitions, lobule_image_path
+        )
+
         print("Creating and saving morphometric analysis plots...")
-        save_morphometric_analysis(structure_data, centroids_by_structure, regions_by_structure, lobule_image_path)
-        
-        print("Done! Check the 'medical_structure_plots' directory for all plots.")
-        
+        save_morphometric_analysis(
+            structure_data,
+            centroids_by_structure,
+            regions_by_structure,
+            lobule_image_path,
+            output_dir=output_dir,
+        )
+
+        print(f"Done! Check '{output_dir}' for all plots and CSV files.")
+
     except Exception as e:
         print(f"Error during analysis: {str(e)}")
 

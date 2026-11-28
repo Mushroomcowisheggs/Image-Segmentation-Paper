@@ -1,9 +1,24 @@
+import argparse
 import os
+import sys
+from pathlib import Path
 import torch
-from Baselineunet import SimpleUNet 
 from PIL import Image
 import numpy as np
 from torchvision import transforms
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATASET_ROOT = (
+    PROJECT_ROOT.parents[1]
+    / "materials"
+    / "dataset"
+    / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
+)
+VESSEL_MODEL_DIR = PROJECT_ROOT / "Data Modeling" / "Vessel Model"
+if str(VESSEL_MODEL_DIR) not in sys.path:
+    sys.path.insert(0, str(VESSEL_MODEL_DIR))
+
+from ModelV import SimpleUNet
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -79,10 +94,34 @@ def modify_mask(pred_mask, convert_blue_green_to_white=False):
 
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Run vessel segmentation U-Net inference on WSI patches.")
+    parser.add_argument(
+        "--input-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "patches",
+        help="Directory containing input patch images.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=PROJECT_ROOT / "outputs" / "vessel_pred",
+        help="Directory to save predicted vessel mask images.",
+    )
+    parser.add_argument(
+        "--model-path",
+        type=Path,
+        default=DATASET_ROOT / "Models" / "VascularStructure.pth",
+        help="Path to the trained vessel model checkpoint.",
+    )
+    return parser.parse_args()
+
+
 def main():
-    images_test_path = r"C:\Users\mehul\P2-P10-Project\data\batchpatch4"
-    output_masks_path = r"C:\Users\mehul\P2-P10-Project\data\batchpred4"
-    model_path = r"C:\Users\mehul\P2-P10-Project\VascularStructure.pth"
+    args = parse_args()
+    images_test_path = str(args.input_dir)
+    output_masks_path = str(args.output_dir)
+    model_path = str(args.model_path)
 
     if not os.path.exists(model_path) or not os.path.exists(images_test_path):
         return
