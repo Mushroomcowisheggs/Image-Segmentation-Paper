@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 import os
 import pathlib
@@ -7,6 +8,7 @@ import traceback
 sys.stdout.reconfigure(line_buffering=True)
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+DATA_MODELING_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = SCRIPT_DIR.parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
@@ -14,8 +16,9 @@ DATASET_ROOT = (
     / "dataset"
     / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
 )
-if str(SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPT_DIR))
+for _dir in (SCRIPT_DIR, DATA_MODELING_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
 
 try:
     import torch
@@ -25,7 +28,7 @@ try:
     import torch.utils.data
     import torchvision.transforms
     import torchvision.transforms.functional
-    import ModelV
+    import model_factory
     import PIL.Image
     import numpy
     import random
@@ -404,11 +407,44 @@ def parse_args():
         default=0 if os.name == "nt" else 8,
         help="Number of DataLoader worker processes.",
     )
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default="simple_unet",
+        help="Model architecture ('simple_unet' or any SMP architecture such as 'Unet', 'FPN', 'MAnet').",
+    )
+    parser.add_argument(
+        "--encoder",
+        type=str,
+        default="resnet34",
+        help="Encoder backbone name when using an SMP architecture.",
+    )
+    parser.add_argument(
+        "--encoder-weights",
+        type=str,
+        default="imagenet",
+        help="Pretrained encoder weights for SMP architectures ('imagenet' or 'none').",
+    )
+    parser.add_argument(
+        "--base-channels",
+        type=int,
+        default=64,
+        help="Base channel count for native U-Net architectures.",
+    )
+    parser.add_argument(
+        "--list-models",
+        action="store_true",
+        help="Print available architectures/encoders as JSON and exit.",
+    )
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    if args.list_models:
+        print(json.dumps(model_factory.list_available_options(), indent=2))
+        return
+
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     data_dir = str(args.data_dir)
     output_dir = str(args.output_dir)
@@ -438,6 +474,10 @@ def main():
         lr=args.lr,
         output_dir=output_dir,
         num_workers=args.num_workers,
+        arch=args.arch,
+        encoder=args.encoder,
+        encoder_weights=args.encoder_weights,
+        base_channels=args.base_channels,
     )
 
 def evaluate_model_with_metrics(model, data_loader, device):
@@ -494,6 +534,10 @@ def k_fold_cross_validation(
     lr=5e-4,
     output_dir=".",
     num_workers=0,
+    arch="simple_unet",
+    encoder="resnet34",
+    encoder_weights="imagenet",
+    base_channels=64,
 ):
     dataset = LiverDataset(train_images, train_masks)
     
@@ -513,7 +557,14 @@ def k_fold_cross_validation(
         train_loader = torch.utils.data.DataLoader(dataset, batch_size=effective_batch_size, sampler=train_subsampler, num_workers=num_workers)
         val_loader = torch.utils.data.DataLoader(dataset, batch_size=effective_batch_size, sampler=val_subsampler, num_workers=num_workers)
         
-        model = ModelV.SimpleUNet(n_classes=5)
+        model, model_config = model_factory.build_model(
+            arch=arch,
+            in_channels=3,
+            classes=5,
+            encoder_name=encoder,
+            encoder_weights=encoder_weights,
+            base_channels=base_channels,
+        )
         if torch.cuda.device_count() > 1:
             model = torch.nn.DataParallel(model)
         model.to(device)
@@ -529,7 +580,13 @@ def k_fold_cross_validation(
             fold=fold
         )
         
-        torch.save(best_model, os.path.join(output_dir, f'best_model_{fold+1}.pth'))
+        model_factory.save_checkpoint(
+            os.path.join(output_dir, f'best_model_{fold+1}.pth'),
+            state_dict=best_model,
+            model_config=model_config,
+            extra={'best_epoch': best_epoch, 'fold': fold + 1},
+            write_sidecar_config=True,
+        )
         
         model.load_state_dict(best_model)
         model.eval()

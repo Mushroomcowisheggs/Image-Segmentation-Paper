@@ -14,11 +14,13 @@ DATASET_ROOT = (
     / "dataset"
     / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
 )
-VESSEL_MODEL_DIR = PROJECT_ROOT / "Data Modeling" / "Vessel Model"
-if str(VESSEL_MODEL_DIR) not in sys.path:
-    sys.path.insert(0, str(VESSEL_MODEL_DIR))
+DATA_MODELING_DIR = PROJECT_ROOT / "Data Modeling"
+VESSEL_MODEL_DIR = DATA_MODELING_DIR / "Vessel Model"
+for _dir in (DATA_MODELING_DIR, VESSEL_MODEL_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
 
-import ModelV
+import model_factory
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -114,6 +116,24 @@ def parse_args():
         default=DATASET_ROOT / "Models" / "VascularStructure.pth",
         help="Path to the trained vessel model checkpoint.",
     )
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default=None,
+        help="Optional architecture override (auto-detected from checkpoint metadata when omitted; defaults to 'simple_unet').",
+    )
+    parser.add_argument(
+        "--encoder",
+        type=str,
+        default=None,
+        help="Optional encoder override for SMP checkpoints.",
+    )
+    parser.add_argument(
+        "--base-channels",
+        type=int,
+        default=None,
+        help="Optional base channels override for native U-Net checkpoints.",
+    )
     return parser.parse_args()
 
 
@@ -123,20 +143,31 @@ def main():
     output_masks_path = str(args.output_dir)
     model_path = str(args.model_path)
 
-    if not os.path.exists(model_path) or not os.path.exists(images_test_path):
+    if not os.path.exists(model_path):
+        print(f"Model path not found: {model_path}")
+        return
+    if not os.path.exists(images_test_path):
+        print(f"Input directory not found: {images_test_path}")
         return
 
     os.makedirs(output_masks_path, exist_ok=True)
 
-    model = ModelV.SimpleUNet(n_channels=3, n_classes=5)
-
     try:
-        checkpoint = torch.load(model_path, map_location=device)
-        model.load_state_dict(checkpoint.get("model_state_dict", checkpoint))
+        model, loaded_cfg = model_factory.load_model_from_checkpoint(
+            checkpoint_path=model_path,
+            default_arch="simple_unet",
+            default_classes=5,
+            device=device,
+            in_channels=3,
+            arch_override=args.arch,
+            encoder_override=args.encoder,
+            base_channels_override=args.base_channels,
+        )
+        print(f"Loaded vessel model: {loaded_cfg}")
     except Exception as e:
+        print(f"Error loading model: {e}")
         return
 
-    model.to(device)
     model.eval()
 
     test_transform = torchvision.transforms.Compose([

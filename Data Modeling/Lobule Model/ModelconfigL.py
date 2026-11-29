@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 import pathlib
@@ -11,6 +12,7 @@ import torchvision.transforms
 import torchvision.transforms.functional
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+DATA_MODELING_DIR = SCRIPT_DIR.parent
 PROJECT_ROOT = SCRIPT_DIR.parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
@@ -18,10 +20,11 @@ DATASET_ROOT = (
     / "dataset"
     / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
 )
-if str(SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPT_DIR))
+for _dir in (SCRIPT_DIR, DATA_MODELING_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
 
-import ModelL
+import model_factory
 import PIL.Image
 import numpy
 import random
@@ -147,7 +150,7 @@ def iou_score(pred, target, threshold=0.5, smooth=1e-5):
     
     return iou
 
-def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-4, output_dir="."):
+def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-4, output_dir=".", model_config=None):
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=1e-5)
     
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -247,7 +250,16 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
             else:
                 model_state_dict = model.state_dict()
                 
-            torch.save(model_state_dict, os.path.join(output_dir, f'best_binary_model_fold_{fold+1}.pth'))
+            if model_config is not None:
+                model_factory.save_checkpoint(
+                    os.path.join(output_dir, f'best_binary_model_fold_{fold+1}.pth'),
+                    state_dict=model_state_dict,
+                    model_config=model_config,
+                    extra={'fold': fold + 1, 'epoch': epoch + 1, 'val_iou': val_iou},
+                    write_sidecar_config=True,
+                )
+            else:
+                torch.save(model_state_dict, os.path.join(output_dir, f'best_binary_model_fold_{fold+1}.pth'))
             print(f"New best model saved! IoU: {val_iou:.4f}")
             patience_counter = 0
         else:
@@ -259,15 +271,24 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
             else:
                 model_state_dict = model.state_dict()
                 
-            torch.save({
+            ckpt_extra = {
                 'epoch': epoch,
-                'model_state_dict': model_state_dict,
                 'optimizer_state_dict': optimizer.state_dict(),
                 'scheduler_state_dict': scheduler.state_dict(),
                 'train_loss': train_loss,
                 'val_loss': val_loss,
-                'val_iou': val_iou
-            }, os.path.join(output_dir, f'binary_checkpoint_fold_{fold+1}_epoch_{epoch+1}.pth'))
+                'val_iou': val_iou,
+            }
+            if model_config is not None:
+                model_factory.save_checkpoint(
+                    os.path.join(output_dir, f'binary_checkpoint_fold_{fold+1}_epoch_{epoch+1}.pth'),
+                    state_dict=model_state_dict,
+                    model_config=model_config,
+                    extra=ckpt_extra,
+                )
+            else:
+                ckpt_extra['model_state_dict'] = model_state_dict
+                torch.save(ckpt_extra, os.path.join(output_dir, f'binary_checkpoint_fold_{fold+1}_epoch_{epoch+1}.pth'))
 
         if patience_counter >= patience:
             print(f"Early stopping triggered after {epoch+1} epochs")
@@ -311,11 +332,44 @@ def parse_args():
         default=0 if os.name == "nt" else 8,
         help="Number of DataLoader worker processes.",
     )
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default="binary_unet",
+        help="Model architecture ('binary_unet' or any SMP architecture such as 'Unet', 'FPN', 'MAnet').",
+    )
+    parser.add_argument(
+        "--encoder",
+        type=str,
+        default="resnet34",
+        help="Encoder backbone name when using an SMP architecture.",
+    )
+    parser.add_argument(
+        "--encoder-weights",
+        type=str,
+        default="imagenet",
+        help="Pretrained encoder weights for SMP architectures ('imagenet' or 'none').",
+    )
+    parser.add_argument(
+        "--base-channels",
+        type=int,
+        default=64,
+        help="Base channel count for native U-Net architectures.",
+    )
+    parser.add_argument(
+        "--list-models",
+        action="store_true",
+        help="Print available architectures/encoders as JSON and exit.",
+    )
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    if args.list_models:
+        print(json.dumps(model_factory.list_available_options(), indent=2))
+        return
+
     data_dir = str(args.data_dir)
     batch_size = args.batch_size
     epochs = args.epochs
@@ -361,7 +415,14 @@ def main():
         print(f"Training samples: {len(train_loader.sampler)}")
         print(f"Validation samples: {len(val_loader.sampler)}")
 
-        model = ModelL.BinaryUNet(n_channels=3, base_channels=64)
+        model, model_config = model_factory.build_model(
+            arch=args.arch,
+            in_channels=3,
+            classes=1,
+            encoder_name=args.encoder,
+            encoder_weights=args.encoder_weights,
+            base_channels=args.base_channels,
+        )
         
         def init_weights(m):
             if isinstance(m, torch.nn.Conv2d):
@@ -372,7 +433,8 @@ def main():
                 torch.nn.init.constant_(m.weight, 1)
                 torch.nn.init.constant_(m.bias, 0)
         
-        model.apply(init_weights)
+        if not model_config["uses_pretrained_weights"]:
+            model.apply(init_weights)
 
         model.to(device)
 
@@ -380,7 +442,17 @@ def main():
             print(f"Using {torch.cuda.device_count()} GPUs for training")
             model = torch.nn.DataParallel(model)
 
-        fold_result = train_fold(model, train_loader, val_loader, fold, device, epochs, lr, output_dir=output_dir)
+        fold_result = train_fold(
+            model,
+            train_loader,
+            val_loader,
+            fold,
+            device,
+            epochs,
+            lr,
+            output_dir=output_dir,
+            model_config=model_config,
+        )
         all_fold_results.append(fold_result)
 
         torch.save(fold_result, os.path.join(output_dir, f'fold_{fold+1}_results.pth'))
@@ -426,8 +498,16 @@ def main():
         pin_memory=True
     )
 
-    final_model = ModelL.BinaryUNet(n_channels=3, base_channels=64)
-    final_model.apply(init_weights)
+    final_model, final_model_config = model_factory.build_model(
+        arch=args.arch,
+        in_channels=3,
+        classes=1,
+        encoder_name=args.encoder,
+        encoder_weights=args.encoder_weights,
+        base_channels=args.base_channels,
+    )
+    if not final_model_config["uses_pretrained_weights"]:
+        final_model.apply(init_weights)
 
     final_model.to(device)
     if torch.cuda.device_count() > 1:
@@ -461,11 +541,13 @@ def main():
     else:
         model_state_dict = final_model.state_dict()
         
-    torch.save({
-        'model_state_dict': model_state_dict,
-        'architecture': 'BinaryUNet_v1',
-        'cross_validation_results': summary
-    }, os.path.join(output_dir, "binary_unet_lobule_segmentation_final.pth"))
+    model_factory.save_checkpoint(
+        os.path.join(output_dir, "binary_unet_lobule_segmentation_final.pth"),
+        state_dict=model_state_dict,
+        model_config=final_model_config,
+        extra={'cross_validation_results': summary},
+        write_sidecar_config=True,
+    )
     
     print("\nK-fold cross-validation and final model training completed!")
 

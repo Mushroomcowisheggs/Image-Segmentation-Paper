@@ -15,11 +15,13 @@ DATASET_ROOT = (
     / "dataset"
     / "Automated Segmentation of Hepatic Vessels and Lobules in Whole-Slide Images Using U-Net Models"
 )
-LOBULE_MODEL_DIR = PROJECT_ROOT / "Data Modeling" / "Lobule Model"
-if str(LOBULE_MODEL_DIR) not in sys.path:
-    sys.path.insert(0, str(LOBULE_MODEL_DIR))
+DATA_MODELING_DIR = PROJECT_ROOT / "Data Modeling"
+LOBULE_MODEL_DIR = DATA_MODELING_DIR / "Lobule Model"
+for _dir in (DATA_MODELING_DIR, LOBULE_MODEL_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
 
-import ModelL
+import model_factory
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -92,6 +94,24 @@ def parse_args():
         default=DATASET_ROOT / "Models" / "LobuleModel.pth",
         help="Path to the trained lobule model checkpoint.",
     )
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default=None,
+        help="Optional architecture override (auto-detected from checkpoint metadata when omitted; defaults to 'binary_unet').",
+    )
+    parser.add_argument(
+        "--encoder",
+        type=str,
+        default=None,
+        help="Optional encoder override for SMP checkpoints.",
+    )
+    parser.add_argument(
+        "--base-channels",
+        type=int,
+        default=None,
+        help="Optional base channels override for native U-Net checkpoints.",
+    )
     return parser.parse_args()
 
 
@@ -111,22 +131,22 @@ def main():
 
     os.makedirs(output_masks_path, exist_ok=True)
 
-    model = ModelL.BinaryUNet(n_channels=3)
-    
     try:
-        checkpoint = torch.load(model_path, map_location=device)
-        
-        if "model_state_dict" in checkpoint:
-            model.load_state_dict(checkpoint["model_state_dict"])
-        else:
-            model.load_state_dict(checkpoint)
-        print("Model loaded successfully")
-            
+        model, loaded_cfg = model_factory.load_model_from_checkpoint(
+            checkpoint_path=model_path,
+            default_arch="binary_unet",
+            default_classes=1,
+            device=device,
+            in_channels=3,
+            arch_override=args.arch,
+            encoder_override=args.encoder,
+            base_channels_override=args.base_channels,
+        )
+        print(f"Model loaded successfully: {loaded_cfg}")
     except Exception as e:
         print(f"Error loading model: {str(e)}")
         return
     
-    model.to(device)
     model.eval()
     
     test_transform = torchvision.transforms.Compose([
