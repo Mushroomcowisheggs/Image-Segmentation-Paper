@@ -1,12 +1,12 @@
 import argparse
 import sys
 import os
-from pathlib import Path
+import pathlib
 import traceback
 
 sys.stdout.reconfigure(line_buffering=True)
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
@@ -19,28 +19,28 @@ if str(SCRIPT_DIR) not in sys.path:
 
 try:
     import torch
-    import torch.nn as nn
-    import torch.nn.functional as F
-    import torch.optim as optim
-    from torch.utils.data import DataLoader, Dataset, random_split
-    from torchvision import transforms
-    import torchvision.transforms.functional as TF
-    from ModelV import SimpleUNet
-    from PIL import Image
-    import numpy as np
+    import torch.nn
+    import torch.nn.functional
+    import torch.optim
+    import torch.utils.data
+    import torchvision.transforms
+    import torchvision.transforms.functional
+    import ModelV
+    import PIL.Image
+    import numpy
     import random
-    from sklearn.model_selection import KFold
-    import matplotlib.pyplot as plt
-    from tqdm import tqdm
+    import sklearn.model_selection
+    import matplotlib.pyplot
+    import tqdm
     import warnings
-    import seaborn as sns
-    from typing import Dict, List, Tuple, Optional
+    import seaborn
+    import typing
     
 except Exception as e:
     traceback.print_exc()
     sys.exit(1)
 
-class LiverDataset(Dataset):
+class LiverDataset(torch.utils.data.Dataset):
     def __init__(self, image_paths, mask_paths, transform=None, augment=True):
         self.image_paths = image_paths
         self.mask_paths = mask_paths
@@ -59,33 +59,33 @@ class LiverDataset(Dataset):
 
     def apply_augmentation(self, image, mask):
         if random.random() > 0.5:
-            image = TF.hflip(image)
-            mask = TF.hflip(mask)
+            image = torchvision.transforms.functional.hflip(image)
+            mask = torchvision.transforms.functional.hflip(mask)
         
         if random.random() > 0.5:
-            image = TF.vflip(image)
-            mask = TF.vflip(mask)
+            image = torchvision.transforms.functional.vflip(image)
+            mask = torchvision.transforms.functional.vflip(mask)
         
         if random.random() > 0.5:
             angle = random.randint(-30, 30)
-            image = TF.rotate(image, angle, fill=0)
-            mask = TF.rotate(mask, angle, fill=0)
+            image = torchvision.transforms.functional.rotate(image, angle, fill=0)
+            mask = torchvision.transforms.functional.rotate(mask, angle, fill=0)
         
         return image, mask
 
     def __getitem__(self, idx):
-        image = Image.open(self.image_paths[idx]).convert("RGB")
-        mask = Image.open(self.mask_paths[idx]).convert("RGB")
+        image = PIL.Image.open(self.image_paths[idx]).convert("RGB")
+        mask = PIL.Image.open(self.mask_paths[idx]).convert("RGB")
         
         if self.augment:
             image, mask = self.apply_augmentation(image, mask)
         
-        mask = np.array(mask)
-        mask_class = np.zeros((mask.shape[0], mask.shape[1]), dtype=np.uint8)
+        mask = numpy.array(mask)
+        mask_class = numpy.zeros((mask.shape[0], mask.shape[1]), dtype=numpy.uint8)
         for rgb, class_idx in self.rgb_to_class.items():
             mask_class[(mask == rgb).all(axis=-1)] = class_idx
         
-        image = transforms.ToTensor()(image)
+        image = torchvision.transforms.ToTensor()(image)
         mask = torch.tensor(mask_class, dtype=torch.long)
         
         if self.transform:
@@ -99,14 +99,14 @@ def load_data(data_dir, batch_size, transform=None, val_split=0.2):
     dataset = LiverDataset(image_paths, mask_paths, transform=transform)
     val_size = int(len(dataset) * val_split)
     train_size = len(dataset) - val_size
-    train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=16)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=16)
+    train_dataset, val_dataset = torch.utils.data.random_split(dataset, [train_size, val_size])
+    train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=16)
+    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=16)
     return train_loader, val_loader
 
 def dice_loss(pred, target, class_weights=None, smooth=1e-5):
-    pred = F.softmax(pred, dim=1)
-    target_one_hot = F.one_hot(target, num_classes=pred.shape[1]).permute(0, 3, 1, 2)
+    pred = torch.nn.functional.softmax(pred, dim=1)
+    target_one_hot = torch.nn.functional.one_hot(target, num_classes=pred.shape[1]).permute(0, 3, 1, 2)
     
     intersection = torch.sum(pred * target_one_hot, dim=(2, 3)) + smooth
     union = torch.sum(pred, dim=(2, 3)) + torch.sum(target_one_hot, dim=(2, 3)) + smooth
@@ -122,8 +122,8 @@ def dice_loss(pred, target, class_weights=None, smooth=1e-5):
     return 1.0 - torch.mean(weighted_dice)
 
 def focal_loss(pred, target, class_weights=None, alpha=0.25, gamma=2.0, smooth=1e-5):
-    pred = F.softmax(pred, dim=1)
-    target_one_hot = F.one_hot(target, num_classes=pred.shape[1]).permute(0, 3, 1, 2)
+    pred = torch.nn.functional.softmax(pred, dim=1)
+    target_one_hot = torch.nn.functional.one_hot(target, num_classes=pred.shape[1]).permute(0, 3, 1, 2)
     
     pred = torch.clamp(pred, min=smooth, max=1.0 - smooth)
     
@@ -154,7 +154,7 @@ def ce_loss(pred, target, class_weights=None):
     if class_weights is None:
         class_weights = torch.tensor([0.1, 1.5, 2.5, 4.5, 4.5], device=device)
     
-    return F.cross_entropy(pred, target, weight=class_weights)
+    return torch.nn.functional.cross_entropy(pred, target, weight=class_weights)
 
 def combined_loss(pred, target, class_weights=None):
     device = pred.device
@@ -225,9 +225,9 @@ def calculate_metrics_per_class(pred, target, n_classes):
     return dice_scores, tpr_scores, iou_scores
 
 def train(model, train_loader, val_loader, device, epochs=250, lr=5e-4, n_classes=5, fold=None):
-    optimizer = optim.AdamW(model.parameters(), lr=lr, eps=1e-7, weight_decay=2e-4, betas=(0.9, 0.999))
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, eps=1e-7, weight_decay=2e-4, betas=(0.9, 0.999))
     
-    scheduler = optim.lr_scheduler.OneCycleLR(
+    scheduler = torch.optim.lr_scheduler.OneCycleLR(
         optimizer,
         max_lr=lr,            
         total_steps=epochs,
@@ -332,11 +332,11 @@ def train(model, train_loader, val_loader, device, epochs=250, lr=5e-4, n_classe
         
         avg_val_loss = val_loss / val_batch_count
         
-        mean_dice_scores = {c: np.mean(val_dice_scores[c]) for c in range(n_classes)}
-        mean_tpr_scores = {c: np.mean(val_tpr_scores[c]) for c in range(n_classes)}
-        mean_iou_scores = {c: np.mean(val_iou_scores[c]) for c in range(n_classes)}
+        mean_dice_scores = {c: numpy.mean(val_dice_scores[c]) for c in range(n_classes)}
+        mean_tpr_scores = {c: numpy.mean(val_tpr_scores[c]) for c in range(n_classes)}
+        mean_iou_scores = {c: numpy.mean(val_iou_scores[c]) for c in range(n_classes)}
         
-        mean_vessel_dice = np.mean([mean_dice_scores[c] for c in range(1, n_classes)])
+        mean_vessel_dice = numpy.mean([mean_dice_scores[c] for c in range(1, n_classes)])
         
         for c in range(1, n_classes):
             class_performances[c].append(mean_dice_scores[c])
@@ -372,7 +372,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Train 5-fold vessel segmentation U-Net.")
     parser.add_argument(
         "--data-dir",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT / "VascularModelDataset" / "Training",
         help="Root directory containing image and mask subdirectories.",
     )
@@ -390,7 +390,7 @@ def parse_args():
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "vessel_training",
         help="Directory to save trained checkpoints and testset.txt.",
     )
@@ -478,9 +478,9 @@ def evaluate_model_with_metrics(model, data_loader, device):
                 else:
                     tpr_scores[c].append(1.0)
     
-    final_dice = {c: np.mean(scores) for c, scores in dice_scores.items()}
-    final_tpr = {c: np.mean(scores) for c, scores in tpr_scores.items()}
-    final_iou = {c: np.mean(scores) for c, scores in iou_scores.items()}
+    final_dice = {c: numpy.mean(scores) for c, scores in dice_scores.items()}
+    final_tpr = {c: numpy.mean(scores) for c, scores in tpr_scores.items()}
+    final_iou = {c: numpy.mean(scores) for c, scores in iou_scores.items()}
     
     return final_dice, final_tpr, final_iou
 
@@ -497,7 +497,7 @@ def k_fold_cross_validation(
 ):
     dataset = LiverDataset(train_images, train_masks)
     
-    kfold = KFold(n_splits=n_splits, shuffle=True, random_state=42)
+    kfold = sklearn.model_selection.KFold(n_splits=n_splits, shuffle=True, random_state=42)
     
     fold_results = []
     
@@ -510,12 +510,12 @@ def k_fold_cross_validation(
         num_gpus = torch.cuda.device_count()
         effective_batch_size = batch_size * num_gpus if num_gpus > 0 else batch_size
         
-        train_loader = DataLoader(dataset, batch_size=effective_batch_size, sampler=train_subsampler, num_workers=num_workers)
-        val_loader = DataLoader(dataset, batch_size=effective_batch_size, sampler=val_subsampler, num_workers=num_workers)
+        train_loader = torch.utils.data.DataLoader(dataset, batch_size=effective_batch_size, sampler=train_subsampler, num_workers=num_workers)
+        val_loader = torch.utils.data.DataLoader(dataset, batch_size=effective_batch_size, sampler=val_subsampler, num_workers=num_workers)
         
-        model = SimpleUNet(n_classes=5)
+        model = ModelV.SimpleUNet(n_classes=5)
         if torch.cuda.device_count() > 1:
-            model = nn.DataParallel(model)
+            model = torch.nn.DataParallel(model)
         model.to(device)
         
         best_model, best_epoch = train(

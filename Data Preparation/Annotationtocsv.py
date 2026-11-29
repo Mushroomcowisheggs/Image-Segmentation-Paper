@@ -1,11 +1,11 @@
 import argparse
 import os
-from pathlib import Path
-import xml.etree.ElementTree as ET
-import pandas as pd
+import pathlib
+import xml.etree.ElementTree
+import pandas
 import openslide
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
     / "materials"
@@ -22,7 +22,7 @@ class AnnotationParser:
         self.color_map = {}
 
     def parse(self):
-        tree = ET.parse(self.xml_path)
+        tree = xml.etree.ElementTree.parse(self.xml_path)
         root = tree.getroot()
         slide = openslide.OpenSlide(self.slide_path)
         xoffset = float(slide.properties['hamamatsu.XOffsetFromSlideCentre'])
@@ -68,7 +68,7 @@ class AnnotationParser:
         color_list = [self.color_map[id] for id in id_list]
         coordinate_matrices = [self.id_map[id] for id in id_list]
 
-        df = pd.DataFrame({
+        df = pandas.DataFrame({
             'ID': id_list,
             'Color': color_list,
             'Coordinates': coordinate_matrices
@@ -85,7 +85,7 @@ class AnnotationParser:
 
         df['ID'] = df['ID'].astype(float)
         df = df.sort_values(by='ID')
-        Path(self.output_csv_path).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(self.output_csv_path).parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(self.output_csv_path, index=False)
 
 
@@ -93,13 +93,13 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Convert Hamamatsu XML annotations to CSV.")
     parser.add_argument(
         "--xml-path",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "Dataset" / "Vascular Structure Model" / "Annotations_1.xml",
         help="Path to the input XML annotation file.",
     )
     parser.add_argument(
         "--slide-path",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT
         / "Training WSIs"
         / "SSES2021 14 LIVER LL 14 7 21_J-21-157_4_Pig_GS 1-10000 + PSR_RUN08_Part II_Liver LL 0h_VAB.ndpi",
@@ -107,7 +107,7 @@ def parse_args():
     )
     parser.add_argument(
         "--output-csv",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "annotations" / "Annotations.csv",
         help="Path to save the output CSV file.",
     )

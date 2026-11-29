@@ -1,28 +1,28 @@
 import argparse
 import os
-from pathlib import Path
+import pathlib
 import cv2
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Overlay blended segmentation masks onto original WSI patches.")
     parser.add_argument(
         "--base-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "patches",
         help="Directory containing original patch images.",
     )
     parser.add_argument(
         "--mask-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "blended",
         help="Directory containing blended mask images.",
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "overlay",
         help="Directory to save overlay images.",
     )

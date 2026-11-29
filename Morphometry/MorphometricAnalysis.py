@@ -1,14 +1,15 @@
 import argparse
-from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
+import pathlib
+import numpy
+import matplotlib.pyplot
 import cv2
-from scipy.spatial.distance import cdist
-from scipy.spatial import ConvexHull
-from skimage import measure, morphology
+import scipy.spatial.distance
+import scipy.spatial
+import skimage.measure
+import skimage.morphology
 import os
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def get_structure_data(image, color_definitions, lobule_image_path=None):
     """Extract structure data including centroids and measurements"""
@@ -31,20 +32,20 @@ def get_structure_data(image, color_definitions, lobule_image_path=None):
         else:
             current_image = image
             
-        target_color = np.array(color_info['color'])
+        target_color = numpy.array(color_info['color'])
         tolerance = color_info['tolerance']
         
         # Create mask
-        color_diff = np.linalg.norm(current_image - target_color, axis=2)
+        color_diff = numpy.linalg.norm(current_image - target_color, axis=2)
         mask = color_diff <= tolerance
         
         # Clean up mask
-        mask = morphology.remove_small_objects(mask, min_size=100)
-        mask = morphology.binary_closing(mask, morphology.disk(5))
+        mask = skimage.morphology.remove_small_objects(mask, min_size=100)
+        mask = skimage.morphology.binary_closing(mask, skimage.morphology.disk(5))
         
         # Get regions
-        labeled_mask = measure.label(mask)
-        regions = measure.regionprops(labeled_mask)
+        labeled_mask = skimage.measure.label(mask)
+        regions = skimage.measure.regionprops(labeled_mask)
         
         centroids = []
         areas = []
@@ -79,7 +80,7 @@ def get_structure_data(image, color_definitions, lobule_image_path=None):
                 minor_axis_lengths.append(region.minor_axis_length)
                 filtered_regions.append(region)
         
-        centroids_by_structure[structure_name] = np.array(centroids) if centroids else np.array([]).reshape(0, 2)
+        centroids_by_structure[structure_name] = numpy.array(centroids) if centroids else numpy.array([]).reshape(0, 2)
         regions_by_structure[structure_name] = filtered_regions
         
         if len(centroids) > 0:
@@ -109,16 +110,16 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
     
     # Set larger font sizes
     FONT_SIZE = 18
-    plt.rc('font', size=FONT_SIZE-2)
-    plt.rc('axes', titlesize=FONT_SIZE)
-    plt.rc('axes', labelsize=FONT_SIZE-2)
-    plt.rc('xtick', labelsize=FONT_SIZE-4)
-    plt.rc('ytick', labelsize=FONT_SIZE-4)
-    plt.rc('legend', fontsize=FONT_SIZE-4)
-    plt.rc('figure', titlesize=FONT_SIZE+2)
+    matplotlib.pyplot.rc('font', size=FONT_SIZE-2)
+    matplotlib.pyplot.rc('axes', titlesize=FONT_SIZE)
+    matplotlib.pyplot.rc('axes', labelsize=FONT_SIZE-2)
+    matplotlib.pyplot.rc('xtick', labelsize=FONT_SIZE-4)
+    matplotlib.pyplot.rc('ytick', labelsize=FONT_SIZE-4)
+    matplotlib.pyplot.rc('legend', fontsize=FONT_SIZE-4)
+    matplotlib.pyplot.rc('figure', titlesize=FONT_SIZE+2)
     
     # Create figure with 3x2 layout
-    fig, axes = plt.subplots(3, 2, figsize=(16, 18))
+    fig, axes = matplotlib.pyplot.subplots(3, 2, figsize=(16, 18))
     fig.suptitle('Morphometric Analysis', fontsize=FONT_SIZE+2, fontweight='bold')
     
     # Define structure order and colors
@@ -195,7 +196,7 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
         
         # Set y-ticks at 0.2 intervals
         ax2.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
-        ax2.yaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f'{x:.1f}'))
+        ax2.yaxis.set_major_formatter(matplotlib.pyplot.FuncFormatter(lambda x, _: f'{x:.1f}'))
     
     # Middle left (1,0): Feret Diameter Major Axis
     ax3 = axes[1, 0]
@@ -231,9 +232,9 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
         ax3.set_ylim(10, 10000)
         ax3.grid(True, alpha=0.3, which='both')
         
-        from matplotlib.ticker import FixedLocator, FuncFormatter
-        ax3.yaxis.set_major_locator(FixedLocator([10, 100, 1000, 10000]))
-        ax3.yaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x)}'))
+        import matplotlib.ticker
+        ax3.yaxis.set_major_locator(matplotlib.ticker.FixedLocator([10, 100, 1000, 10000]))
+        ax3.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, p: f'{int(x)}'))
         ax3.minorticks_on()
     
     # Middle right (1,1): Feret Diameter Minor Axis
@@ -269,9 +270,8 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
         ax4.set_yscale('log')
         ax4.grid(True, alpha=0.3, which='both')
         
-        from matplotlib.ticker import LogLocator, FuncFormatter
-        ax4.yaxis.set_major_locator(LogLocator(base=10, numticks=10))
-        ax4.yaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x)}' if x < 1e6 else f'{x:.0e}'))
+        ax4.yaxis.set_major_locator(matplotlib.ticker.LogLocator(base=10, numticks=10))
+        ax4.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, p: f'{int(x)}' if x < 1e6 else f'{x:.0e}'))
         ax4.minorticks_on()
     
     # Bottom left (2,0): Perimeter Distribution
@@ -282,7 +282,7 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
     for name, data in structure_data.items():
         if data['count'] > 0:
             # Correct for half resolution then convert to μm
-            perimeters = np.array(data['perimeters']) * 2 * pixel_to_um
+            perimeters = numpy.array(data['perimeters']) * 2 * pixel_to_um
             perimeter_dict[name] = perimeters
             color_dict[name] = structure_colors.get(name, 'gray')
     
@@ -307,9 +307,8 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
         ax5.set_yscale('log')
         ax5.grid(True, alpha=0.3, which='both')
         
-        from matplotlib.ticker import LogLocator, FuncFormatter
-        ax5.yaxis.set_major_locator(LogLocator(base=10, numticks=10))
-        ax5.yaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x)}' if x < 1e6 else f'{x:.0e}'))
+        ax5.yaxis.set_major_locator(matplotlib.ticker.LogLocator(base=10, numticks=10))
+        ax5.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, p: f'{int(x)}' if x < 1e6 else f'{x:.0e}'))
         ax5.minorticks_on()
     
     # Bottom right (2,1): Area Distribution
@@ -320,7 +319,7 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
     for name, data in structure_data.items():
         if data['count'] > 0:
             # Correct for half resolution then convert to μm²
-            areas = np.array(data['areas']) * 4 * (pixel_to_um**2)
+            areas = numpy.array(data['areas']) * 4 * (pixel_to_um**2)
             area_dict[name] = areas
             color_dict[name] = structure_colors.get(name, 'gray')
     
@@ -345,12 +344,11 @@ def create_morphometric_analysis_plot(structure_data, centroids_by_structure, re
         ax6.set_yscale('log')
         ax6.grid(True, alpha=0.3, which='both')
         
-        from matplotlib.ticker import LogLocator, FuncFormatter
-        ax6.yaxis.set_major_locator(LogLocator(base=10, numticks=10))
-        ax6.yaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x)}' if x < 1e6 else f'{x:.0e}'))
+        ax6.yaxis.set_major_locator(matplotlib.ticker.LogLocator(base=10, numticks=10))
+        ax6.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, p: f'{int(x)}' if x < 1e6 else f'{x:.0e}'))
         ax6.minorticks_on()
     
-    plt.tight_layout()
+    matplotlib.pyplot.tight_layout()
     return fig
 
 def save_structure_csvs(structure_data, regions_by_structure, output_dir='medical_structure_plots'):
@@ -409,8 +407,8 @@ def save_structure_csvs(structure_data, regions_by_structure, output_dir='medica
                 }
                 csv_data.append(row)
             
-            import pandas as pd
-            df = pd.DataFrame(csv_data)
+            import pandas
+            df = pandas.DataFrame(csv_data)
             csv_filename = f"{output_dir}/{structure_name.replace(' ', '_').replace('(', '').replace(')', '')}.csv"
             df.to_csv(csv_filename, index=False)
             print(f"CSV saved: {csv_filename}")
@@ -432,7 +430,7 @@ def save_morphometric_analysis(structure_data, centroids_by_structure, regions_b
     if fig1:
         fig1.savefig(f'{output_dir}/morphometric_analysis_standard.png', 
                     dpi=300, bbox_inches='tight')
-        plt.close(fig1)
+        matplotlib.pyplot.close(fig1)
         print(f"Standard morphometric plot saved to {output_dir}/morphometric_analysis_standard.png")
     
     # Save CSV files for all structures
@@ -444,19 +442,19 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run morphometric analysis on stitched vessel and lobule masks.")
     parser.add_argument(
         "--lobule-image",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "smooth_traversal_no_holes.jpg",
         help="Path to the post-processed lobule mask image.",
     )
     parser.add_argument(
         "--blended-image",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "stitched_blended.jpg",
         help="Path to the stitched blended segmentation image.",
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "medical_structure_plots",
         help="Directory to save morphometric plots and CSV files.",
     )

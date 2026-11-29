@@ -1,9 +1,9 @@
 import argparse
-from pathlib import Path
+import pathlib
 import cv2
-import numpy as np
+import numpy
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def create_smooth_traversal_no_holes(image_path, output_path, pathway_width=325, remove_obstacles=325):
     """Create smooth traversal paths while filling holes inside lobules"""
@@ -11,22 +11,22 @@ def create_smooth_traversal_no_holes(image_path, output_path, pathway_width=325,
     img = cv2.imread(image_path)
     img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     
-    yellow_mask = np.all(img_rgb == [255, 255, 0], axis=2)
-    white_mask = np.all(img_rgb == [255, 255, 255], axis=2)
+    yellow_mask = numpy.all(img_rgb == [255, 255, 0], axis=2)
+    white_mask = numpy.all(img_rgb == [255, 255, 255], axis=2)
     
     # Step 1: Remove small yellow obstacles (erode yellow regions)
     kernel_erode = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (remove_obstacles, remove_obstacles))
-    yellow_eroded = cv2.erode(yellow_mask.astype(np.uint8), kernel_erode)
+    yellow_eroded = cv2.erode(yellow_mask.astype(numpy.uint8), kernel_erode)
     
     # Step 2: Widen white pathways (dilate white regions)
     kernel_dilate = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (pathway_width, pathway_width))
-    white_dilated = cv2.dilate(white_mask.astype(np.uint8), kernel_dilate)
+    white_dilated = cv2.dilate(white_mask.astype(numpy.uint8), kernel_dilate)
     
     # Step 3: Fill holes in yellow regions after erosion
     yellow_filled = cv2.morphologyEx(yellow_eroded, cv2.MORPH_CLOSE, kernel_erode)
     
     # Step 4: Create result - prioritize white pathways, fill yellow holes
-    result = np.zeros_like(img_rgb)
+    result = numpy.zeros_like(img_rgb)
     result[white_dilated.astype(bool)] = [255, 255, 255]  # White pathways
     result[yellow_filled.astype(bool) & ~white_dilated.astype(bool)] = [255, 255, 0]  # Solid lobules
     
@@ -36,16 +36,16 @@ def create_smooth_traversal_no_holes(image_path, output_path, pathway_width=325,
     
     # Step 6: Fill ALL white holes inside yellow structures with yellow
     # Create a binary image where yellow is 1 and everything else is 0
-    yellow_binary = np.zeros((img_rgb.shape[0], img_rgb.shape[1]), dtype=np.uint8)
-    yellow_binary[np.all(result == [255, 255, 0], axis=2)] = 1
+    yellow_binary = numpy.zeros((img_rgb.shape[0], img_rgb.shape[1]), dtype=numpy.uint8)
+    yellow_binary[numpy.all(result == [255, 255, 0], axis=2)] = 1
     
     # Create a binary image where white is 1 and everything else is 0
-    white_binary = np.zeros_like(yellow_binary)
-    white_binary[np.all(result == [255, 255, 255], axis=2)] = 1
+    white_binary = numpy.zeros_like(yellow_binary)
+    white_binary[numpy.all(result == [255, 255, 255], axis=2)] = 1
     
     # Create a mask for flood fill (needs to be 2 pixels larger in each dimension)
     h, w = yellow_binary.shape[:2]
-    mask = np.zeros((h+2, w+2), dtype=np.uint8)
+    mask = numpy.zeros((h+2, w+2), dtype=numpy.uint8)
     
     # Create a copy of white_binary for flood filling
     # We'll use this to identify which white areas are outside (connected to border)
@@ -85,7 +85,7 @@ def create_smooth_traversal_no_holes(image_path, output_path, pathway_width=325,
     # Fill these white holes with yellow in the result image
     result[white_holes] = [255, 255, 0]
     
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(output_path), cv2.cvtColor(result, cv2.COLOR_RGB2BGR))
     
     print("Created smooth traversal with filled lobules:")
@@ -100,13 +100,13 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Post-process stitched lobule mask to fill holes and widen pathways.")
     parser.add_argument(
         "--input",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "stitched_lobule.jpg",
         help="Path to the input stitched lobule mask image.",
     )
     parser.add_argument(
         "--output",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "smooth_traversal_no_holes.jpg",
         help="Path to save the post-processed lobule image.",
     )

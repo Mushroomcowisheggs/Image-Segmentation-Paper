@@ -1,16 +1,16 @@
 import argparse
 import os
 import sys
-from pathlib import Path
+import pathlib
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
-import torch.optim as optim
-from torch.utils.data import DataLoader, Dataset, random_split, SubsetRandomSampler
-from torchvision import transforms
-import torchvision.transforms.functional as TF
+import torch.nn
+import torch.nn.functional
+import torch.optim
+import torch.utils.data
+import torchvision.transforms
+import torchvision.transforms.functional
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
@@ -21,16 +21,16 @@ DATASET_ROOT = (
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from ModelL import BinaryUNet
-from PIL import Image
-import numpy as np
+import ModelL
+import PIL.Image
+import numpy
 import random
-import torch.multiprocessing as mp
-from sklearn.model_selection import KFold
+import torch.multiprocessing
+import sklearn.model_selection
 import time
 import datetime
 
-class LobuleDataset(Dataset):
+class LobuleDataset(torch.utils.data.Dataset):
     def __init__(self, image_paths, mask_paths, transform=None, augment=True):
         self.image_paths = image_paths
         self.mask_paths = mask_paths
@@ -43,40 +43,40 @@ class LobuleDataset(Dataset):
 
     def apply_augmentation(self, image, mask):
         if random.random() > 0.5:
-            image = TF.hflip(image)
-            mask = TF.hflip(mask)
+            image = torchvision.transforms.functional.hflip(image)
+            mask = torchvision.transforms.functional.hflip(mask)
         
         if random.random() > 0.5:
-            image = TF.vflip(image)
-            mask = TF.vflip(mask)
+            image = torchvision.transforms.functional.vflip(image)
+            mask = torchvision.transforms.functional.vflip(mask)
         
         if random.random() > 0.5:
             angle = random.randint(-30, 30)
-            image = TF.rotate(image, angle, fill=0)
-            mask = TF.rotate(mask, angle, fill=0)
+            image = torchvision.transforms.functional.rotate(image, angle, fill=0)
+            mask = torchvision.transforms.functional.rotate(mask, angle, fill=0)
         
         return image, mask
 
     def __getitem__(self, idx):
-        image = Image.open(self.image_paths[idx]).convert("RGB")
-        mask = Image.open(self.mask_paths[idx]).convert("RGB")
+        image = PIL.Image.open(self.image_paths[idx]).convert("RGB")
+        mask = PIL.Image.open(self.mask_paths[idx]).convert("RGB")
         
         if self.augment:
             image, mask = self.apply_augmentation(image, mask)
         
-        mask = np.array(mask)
-        binary_mask = np.zeros((mask.shape[0], mask.shape[1]), dtype=np.float32)
+        mask = numpy.array(mask)
+        binary_mask = numpy.zeros((mask.shape[0], mask.shape[1]), dtype=numpy.float32)
 
-        yellow_pixels = np.logical_and(
+        yellow_pixels = numpy.logical_and(
             mask[:,:,0] == 255,  # Red channel = 255
-            np.logical_and(
+            numpy.logical_and(
                 mask[:,:,1] == 255,  # Green channel = 255
                 mask[:,:,2] == 0     # Blue channel = 0
             )
         )
         binary_mask[yellow_pixels] = 1.0
         
-        image = transforms.ToTensor()(image)
+        image = torchvision.transforms.ToTensor()(image)
         mask = torch.tensor(binary_mask, dtype=torch.float32).unsqueeze(0)  # Add channel dimension
         
         if self.transform:
@@ -85,15 +85,15 @@ class LobuleDataset(Dataset):
         return image, mask
 
 def create_kfold_loaders(dataset, k=5, batch_size=1, num_workers=16):
-    kfold = KFold(n_splits=k, shuffle=True, random_state=42)
+    kfold = sklearn.model_selection.KFold(n_splits=k, shuffle=True, random_state=42)
     
     fold_loaders = []
     
     for fold, (train_ids, val_ids) in enumerate(kfold.split(range(len(dataset)))):
-        train_sampler = SubsetRandomSampler(train_ids)
-        val_sampler = SubsetRandomSampler(val_ids)
+        train_sampler = torch.utils.data.SubsetRandomSampler(train_ids)
+        val_sampler = torch.utils.data.SubsetRandomSampler(val_ids)
         
-        train_loader = DataLoader(
+        train_loader = torch.utils.data.DataLoader(
             dataset, 
             batch_size=batch_size,
             sampler=train_sampler,
@@ -101,7 +101,7 @@ def create_kfold_loaders(dataset, k=5, batch_size=1, num_workers=16):
             pin_memory=True
         )
         
-        val_loader = DataLoader(
+        val_loader = torch.utils.data.DataLoader(
             dataset, 
             batch_size=batch_size,
             sampler=val_sampler,
@@ -127,7 +127,7 @@ def binary_dice_loss(pred, target, smooth=1e-5):
     return 1.0 - dice
 
 def binary_ce_loss(pred, target):
-    return F.binary_cross_entropy_with_logits(pred, target)
+    return torch.nn.functional.binary_cross_entropy_with_logits(pred, target)
 
 def combined_binary_loss(pred, target):
     bce = binary_ce_loss(pred, target)
@@ -148,9 +148,9 @@ def iou_score(pred, target, threshold=0.5, smooth=1e-5):
     return iou
 
 def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-4, output_dir="."):
-    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=1e-5)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=1e-5)
     
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, 
         mode='max',          # Monitor validation IoU (higher is better)
         factor=0.5,          # Reduce LR by half when plateau
@@ -242,7 +242,7 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
             fold_results['best_val_iou'] = val_iou
             fold_results['best_epoch'] = epoch + 1
 
-            if isinstance(model, nn.DataParallel):
+            if isinstance(model, torch.nn.DataParallel):
                 model_state_dict = model.module.state_dict()
             else:
                 model_state_dict = model.state_dict()
@@ -254,7 +254,7 @@ def train_fold(model, train_loader, val_loader, fold, device, epochs=100, lr=1e-
             patience_counter += 1
 
         if (epoch + 1) % 10 == 0:
-            if isinstance(model, nn.DataParallel):
+            if isinstance(model, torch.nn.DataParallel):
                 model_state_dict = model.module.state_dict()
             else:
                 model_state_dict = model.state_dict()
@@ -279,7 +279,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Train 5-fold lobule segmentation BinaryUNet.")
     parser.add_argument(
         "--data-dir",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT / "LobuleModelDataset" / "Training",
         help="Root directory containing lobule patch and mask subdirectories.",
     )
@@ -297,7 +297,7 @@ def parse_args():
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "lobule_training",
         help="Directory to save fold checkpoints, metrics, and final model.",
     )
@@ -333,8 +333,8 @@ def main():
 
     torch.backends.cudnn.benchmark = True
 
-    transform = transforms.Compose([
-        transforms.Normalize(mean=[0.485, 0.456, 0.406],
+    transform = torchvision.transforms.Compose([
+        torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406],
                            std=[0.229, 0.224, 0.225])
     ])
 
@@ -361,16 +361,16 @@ def main():
         print(f"Training samples: {len(train_loader.sampler)}")
         print(f"Validation samples: {len(val_loader.sampler)}")
 
-        model = BinaryUNet(n_channels=3, base_channels=64)
+        model = ModelL.BinaryUNet(n_channels=3, base_channels=64)
         
         def init_weights(m):
-            if isinstance(m, nn.Conv2d):
-                nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
+            if isinstance(m, torch.nn.Conv2d):
+                torch.nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
                 if m.bias is not None:
-                    nn.init.constant_(m.bias, 0)
-            elif isinstance(m, nn.BatchNorm2d):
-                nn.init.constant_(m.weight, 1)
-                nn.init.constant_(m.bias, 0)
+                    torch.nn.init.constant_(m.bias, 0)
+            elif isinstance(m, torch.nn.BatchNorm2d):
+                torch.nn.init.constant_(m.weight, 1)
+                torch.nn.init.constant_(m.bias, 0)
         
         model.apply(init_weights)
 
@@ -378,7 +378,7 @@ def main():
 
         if torch.cuda.device_count() > 1:
             print(f"Using {torch.cuda.device_count()} GPUs for training")
-            model = nn.DataParallel(model)
+            model = torch.nn.DataParallel(model)
 
         fold_result = train_fold(model, train_loader, val_loader, fold, device, epochs, lr, output_dir=output_dir)
         all_fold_results.append(fold_result)
@@ -387,7 +387,7 @@ def main():
 
     all_best_ious = [result['best_val_iou'] for result in all_fold_results]
     avg_best_iou = sum(all_best_ious) / len(all_best_ious)
-    std_best_iou = np.std(all_best_ious)
+    std_best_iou = numpy.std(all_best_ious)
 
     total_time = time.time() - start_time
     hours = int(total_time // 3600)
@@ -418,7 +418,7 @@ def main():
     print("TRAINING FINAL MODEL ON ALL DATA")
     print("="*50)
 
-    full_train_loader = DataLoader(
+    full_train_loader = torch.utils.data.DataLoader(
         dataset,
         batch_size=batch_size,
         shuffle=True,
@@ -426,14 +426,14 @@ def main():
         pin_memory=True
     )
 
-    final_model = BinaryUNet(n_channels=3, base_channels=64)
+    final_model = ModelL.BinaryUNet(n_channels=3, base_channels=64)
     final_model.apply(init_weights)
 
     final_model.to(device)
     if torch.cuda.device_count() > 1:
-        final_model = nn.DataParallel(final_model)
+        final_model = torch.nn.DataParallel(final_model)
 
-    optimizer = optim.Adam(final_model.parameters(), lr=lr, weight_decay=1e-5)
+    optimizer = torch.optim.Adam(final_model.parameters(), lr=lr, weight_decay=1e-5)
     
     final_model.train()
     for epoch in range(30):  # Train for 30 epochs (adjust as needed)
@@ -456,7 +456,7 @@ def main():
         
         print(f"Final Model - Epoch {epoch+1}/30, Loss: {running_loss/batch_count:.4f}")
 
-    if isinstance(final_model, nn.DataParallel):
+    if isinstance(final_model, torch.nn.DataParallel):
         model_state_dict = final_model.module.state_dict()
     else:
         model_state_dict = final_model.state_dict()

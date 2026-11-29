@@ -1,13 +1,13 @@
 import argparse
 import os
 import sys
-from pathlib import Path
+import pathlib
 import torch
-from PIL import Image
-import numpy as np
-from torchvision import transforms
+import PIL.Image
+import numpy
+import torchvision.transforms
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
     / "materials"
@@ -18,7 +18,7 @@ VESSEL_MODEL_DIR = PROJECT_ROOT / "Data Modeling" / "Vessel Model"
 if str(VESSEL_MODEL_DIR) not in sys.path:
     sys.path.insert(0, str(VESSEL_MODEL_DIR))
 
-from ModelV import SimpleUNet
+import ModelV
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -33,17 +33,17 @@ class_to_rgb = {
 def save_colored_masks(predicted_mask, original_size, output_dir, file_name):
     os.makedirs(output_dir, exist_ok=True)
     h, w = predicted_mask.shape
-    rgb_mask = np.zeros((h, w, 3), dtype=np.uint8)
+    rgb_mask = numpy.zeros((h, w, 3), dtype=numpy.uint8)
 
     for class_idx, rgb in class_to_rgb.items():
         rgb_mask[predicted_mask == class_idx] = rgb
 
-    mask_image = Image.fromarray(rgb_mask).resize(original_size, resample=Image.NEAREST)
+    mask_image = PIL.Image.fromarray(rgb_mask).resize(original_size, resample=PIL.Image.NEAREST)
     mask_image.save(os.path.join(output_dir, file_name), format="TIFF")
 
 def is_mostly_white(image, threshold=0.8):
-    img_np = np.array(image.convert("RGB"))
-    white_pixels = np.sum((img_np[:,:,0] > 210) & (img_np[:,:,1] > 210) & (img_np[:,:,2] > 210))
+    img_np = numpy.array(image.convert("RGB"))
+    white_pixels = numpy.sum((img_np[:,:,0] > 210) & (img_np[:,:,1] > 210) & (img_np[:,:,2] > 210))
     total_pixels = img_np.shape[0] * img_np.shape[1]
     white_ratio = white_pixels / total_pixels
     print(white_ratio)
@@ -51,41 +51,41 @@ def is_mostly_white(image, threshold=0.8):
 
 def modify_mask(pred_mask, convert_blue_green_to_white=False):
     h, w = pred_mask.shape
-    rgb_mask = np.zeros((h, w, 3), dtype=np.uint8)
+    rgb_mask = numpy.zeros((h, w, 3), dtype=numpy.uint8)
 
     for class_idx, rgb in class_to_rgb.items():
         rgb_mask[pred_mask == class_idx] = rgb
 
     if convert_blue_green_to_white:
-        blue_pixels = np.all(rgb_mask == [0, 0, 255], axis=-1)
-        green_pixels = np.all(rgb_mask == [0, 255, 0], axis=-1)
+        blue_pixels = numpy.all(rgb_mask == [0, 0, 255], axis=-1)
+        green_pixels = numpy.all(rgb_mask == [0, 255, 0], axis=-1)
         rgb_mask[blue_pixels] = [255, 255, 255]
         rgb_mask[green_pixels] = [255, 255, 255]
     else:
-        has_red = np.any(np.all(rgb_mask == [255, 0, 0], axis=-1))
-        has_purple = np.any(np.all(rgb_mask == [128, 0, 128], axis=-1))
+        has_red = numpy.any(numpy.all(rgb_mask == [255, 0, 0], axis=-1))
+        has_purple = numpy.any(numpy.all(rgb_mask == [128, 0, 128], axis=-1))
 
         if has_red or has_purple:
-            green_pixels = np.all(rgb_mask == [0, 255, 0], axis=-1)
+            green_pixels = numpy.all(rgb_mask == [0, 255, 0], axis=-1)
             rgb_mask[green_pixels] = [0, 0, 255]
         else:
-            mask_colors = np.unique(rgb_mask.reshape(-1, rgb_mask.shape[2]), axis=0)
+            mask_colors = numpy.unique(rgb_mask.reshape(-1, rgb_mask.shape[2]), axis=0)
             mask_colors = [tuple(color) for color in mask_colors if tuple(color) != (0, 0, 0)]
 
             if set(mask_colors).issubset({(0, 0, 255), (0, 255, 0)}):
-                blue_count = np.sum(np.all(rgb_mask == [0, 0, 255], axis=-1))
-                green_count = np.sum(np.all(rgb_mask == [0, 255, 0], axis=-1))
+                blue_count = numpy.sum(numpy.all(rgb_mask == [0, 0, 255], axis=-1))
+                green_count = numpy.sum(numpy.all(rgb_mask == [0, 255, 0], axis=-1))
 
                 if blue_count > green_count:
-                    green_pixels = np.all(rgb_mask == [0, 255, 0], axis=-1)
+                    green_pixels = numpy.all(rgb_mask == [0, 255, 0], axis=-1)
                     rgb_mask[green_pixels] = [0, 0, 255]
                 else:
-                    blue_pixels = np.all(rgb_mask == [0, 0, 255], axis=-1)
+                    blue_pixels = numpy.all(rgb_mask == [0, 0, 255], axis=-1)
                     rgb_mask[blue_pixels] = [0, 255, 0]
 
-    modified_mask = np.zeros((h, w), dtype=np.uint8)
+    modified_mask = numpy.zeros((h, w), dtype=numpy.uint8)
     for class_idx, rgb in class_to_rgb.items():
-        mask = np.all(rgb_mask == rgb, axis=-1)
+        mask = numpy.all(rgb_mask == rgb, axis=-1)
         modified_mask[mask] = class_idx
 
     return modified_mask
@@ -98,19 +98,19 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run vessel segmentation U-Net inference on WSI patches.")
     parser.add_argument(
         "--input-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "patches",
         help="Directory containing input patch images.",
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "vessel_pred",
         help="Directory to save predicted vessel mask images.",
     )
     parser.add_argument(
         "--model-path",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT / "Models" / "VascularStructure.pth",
         help="Path to the trained vessel model checkpoint.",
     )
@@ -128,7 +128,7 @@ def main():
 
     os.makedirs(output_masks_path, exist_ok=True)
 
-    model = SimpleUNet(n_channels=3, n_classes=5)
+    model = ModelV.SimpleUNet(n_channels=3, n_classes=5)
 
     try:
         checkpoint = torch.load(model_path, map_location=device)
@@ -139,9 +139,9 @@ def main():
     model.to(device)
     model.eval()
 
-    test_transform = transforms.Compose([
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406],
+    test_transform = torchvision.transforms.Compose([
+        torchvision.transforms.ToTensor(),
+        torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406],
                              std=[0.229, 0.224, 0.225])
     ])
 
@@ -158,9 +158,9 @@ def main():
     
     def is_mostly_white_file(path):
         try:
-            img = Image.open(path)
-            img_np = np.array(img.convert("RGB"))
-            white_pixels = np.sum((img_np[:,:,0] > 210) & (img_np[:,:,1] > 210) & (img_np[:,:,2] > 210))
+            img = PIL.Image.open(path)
+            img_np = numpy.array(img.convert("RGB"))
+            white_pixels = numpy.sum((img_np[:,:,0] > 210) & (img_np[:,:,1] > 210) & (img_np[:,:,2] > 210))
             total_pixels = img_np.shape[0] * img_np.shape[1]
             white_ratio = white_pixels / total_pixels
             return white_ratio > 0.8
@@ -217,7 +217,7 @@ def main():
         for image_path in image_paths:
             try:
                 print(image_path)
-                original_image = Image.open(image_path)
+                original_image = PIL.Image.open(image_path)
                 original_size = original_image.size
 
                 base_name = os.path.basename(image_path)
@@ -227,7 +227,7 @@ def main():
                 output_path = os.path.join(output_masks_path, file_name)
 
                 if is_mostly_white(original_image):
-                    white_image = Image.new("RGB", original_size, color=(255, 255, 255))
+                    white_image = PIL.Image.new("RGB", original_size, color=(255, 255, 255))
                     white_image.save(output_path, format="TIFF")
                 else:
                     convert_blue_green = image_path in images_to_convert
@@ -248,10 +248,10 @@ def main():
     for f in mask_files:
         path = os.path.join(output_masks_path, f)
         try:
-            img = Image.open(path).convert("RGB")
-            arr = np.array(img)
+            img = PIL.Image.open(path).convert("RGB")
+            arr = numpy.array(img)
             arr[(arr == [0, 0, 0]).all(axis=-1)] = [255, 255, 255]
-            Image.fromarray(arr).save(path, format="TIFF")
+            PIL.Image.fromarray(arr).save(path, format="TIFF")
         except Exception as e:
             print(f"Error converting black to white in {f}: {e}")
 

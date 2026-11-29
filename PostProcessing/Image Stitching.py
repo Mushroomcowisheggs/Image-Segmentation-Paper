@@ -1,14 +1,15 @@
 import argparse
 import os
-from pathlib import Path
-from PIL import Image, ImageFile
-import numpy as np
+import pathlib
+import PIL.Image
+import PIL.ImageFile
+import numpy
 import openslide
 
 # Allow loading of truncated TIFF images
-ImageFile.LOAD_TRUNCATED_IMAGES = True
+PIL.ImageFile.LOAD_TRUNCATED_IMAGES = True
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
     / "materials"
@@ -34,13 +35,13 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Stitch patch images back into a full WSI image.")
     parser.add_argument(
         "--input-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "overlay",
         help="Directory containing patch images to stitch.",
     )
     parser.add_argument(
         "--slide-path",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT
         / "Testing WSIs"
         / "testndp"
@@ -49,7 +50,7 @@ def parse_args():
     )
     parser.add_argument(
         "--output-file",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "stitched_overlay.jpg",
         help="Path to save the stitched JPEG image.",
     )
@@ -66,7 +67,7 @@ def main():
     args = parse_args()
     input_dir = str(args.input_dir)
     slide_path = str(args.slide_path)
-    output_file = Path(args.output_file)
+    output_file = pathlib.Path(args.output_file)
     output_file.parent.mkdir(parents=True, exist_ok=True)
 
     # Get slide dimensions using openslide
@@ -86,8 +87,8 @@ def main():
     print(f"Verification: {slide_width} / {patch_width} = {slide_width // patch_width} (exact division: {slide_width % patch_width == 0})")
     print(f"Verification: {slide_height} / {patch_height} = {slide_height // patch_height} (exact division: {slide_height % patch_height == 0})")
 
-    patches_x = int(np.ceil(slide_width / patch_width))
-    patches_y = int(np.ceil(slide_height / patch_height))
+    patches_x = int(numpy.ceil(slide_width / patch_width))
+    patches_y = int(numpy.ceil(slide_height / patch_height))
     print(f"Number of patches: {patches_x} x {patches_y}")
 
     rows_per_column = patches_y
@@ -97,15 +98,15 @@ def main():
     print(f"Grid layout: {rows_per_column} rows x {columns} columns = {total_images} total images")
     print(f"Canvas size will be: {columns * image_width} x {rows_per_column * image_height}")
 
-    canvas = np.zeros((rows_per_column * image_height, columns * image_width, 3), dtype=np.uint8)
+    canvas = numpy.zeros((rows_per_column * image_height, columns * image_width, 3), dtype=numpy.uint8)
     skipped_images = []
 
     for i in range(1, total_images + 1):
         img_path = os.path.join(input_dir, f"{args.prefix}{i}.tiff")
         try:
-            img = Image.open(img_path).convert("RGB")
+            img = PIL.Image.open(img_path).convert("RGB")
             img = img.crop((0, 0, image_width, image_height))
-            img_np = np.array(img)
+            img_np = numpy.array(img)
 
             col = (i - 1) // rows_per_column
             row = (i - 1) % rows_per_column
@@ -124,11 +125,11 @@ def main():
             print(f"Error loading image {img_path}: {e}")
             skipped_images.append((i, img_path))
 
-    img = Image.fromarray(canvas)
+    img = PIL.Image.fromarray(canvas)
     print(f"Final canvas size: {img.width} x {img.height}")
 
     half_size = (img.width // 2, img.height // 2)
-    img_resized = img.resize(half_size, Image.LANCZOS)
+    img_resized = img.resize(half_size, PIL.Image.LANCZOS)
     print(f"Resized to: {img_resized.width} x {img_resized.height}")
 
     img_resized.save(str(output_file), quality=90)

@@ -1,14 +1,15 @@
 import argparse
 import os
-from pathlib import Path
-import numpy as np
-import pandas as pd
+import pathlib
+import numpy
+import pandas
 import ast
 import torch
-from PIL import Image, ImageDraw
+import PIL.Image
+import PIL.ImageDraw
 import openslide
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
     / "materials"
@@ -26,17 +27,17 @@ def save_image(tensor, filepath, normalize=False):
     
     if len(tensor.shape) == 3:  
         ndarr = tensor.mul(255).clamp(0, 255).permute(1, 2, 0).to('cpu', torch.uint8).numpy()
-        img = Image.fromarray(ndarr)
+        img = PIL.Image.fromarray(ndarr)
         img.save(filepath)
     else:
         raise ValueError(f"Unsupported tensor shape: {tensor.shape}")
 
 def to_tensor(pic):
     """Convert a PIL Image to a tensor"""
-    if not isinstance(pic, Image.Image):
+    if not isinstance(pic, PIL.Image.Image):
         raise TypeError(f'pic should be PIL Image. Got {type(pic)}')
     
-    img = np.array(pic)
+    img = numpy.array(pic)
     
     if img.ndim == 2:
         img = img[:, :, None]
@@ -76,8 +77,8 @@ class PatchMaskGenerator:
         print(f"Final padded patch size (multiple of 32): {self.target_width} x {self.target_height}")
         print(f"Patch width factor: {self.patch_width_factor}, Patch height factor: {self.patch_height_factor}")
 
-        self.num_patches_x = int(np.ceil(self.slide_width / self.patch_width))
-        self.num_patches_y = int(np.ceil(self.slide_height / self.patch_height))
+        self.num_patches_x = int(numpy.ceil(self.slide_width / self.patch_width))
+        self.num_patches_y = int(numpy.ceil(self.slide_height / self.patch_height))
         print(f"Number of patches: {self.num_patches_x} x {self.num_patches_y} = {self.num_patches_x * self.num_patches_y}")
 
         self.color_mapping = {
@@ -98,7 +99,7 @@ class PatchMaskGenerator:
         return value if remainder == 0 else value + (32 - remainder)
 
     def load_data(self):
-        self.annotations_df = pd.read_csv(self.annotations_csv)
+        self.annotations_df = pandas.read_csv(self.annotations_csv)
         self.annotations_df['Coordinates'] = self.annotations_df['Coordinates'].apply(ast.literal_eval)
 
     def generate_masks(self):
@@ -129,20 +130,20 @@ class PatchMaskGenerator:
                     color = torch.tensor(self.color_mapping[color_name]).view(3, 1, 1)
 
                     if len(coordinates) > 3 and isinstance(coordinates[0], tuple):
-                        coordinates = np.array(coordinates, dtype=np.float32)
-                        within_patch = np.logical_and(
-                            np.logical_and(coordinates[:, 0] >= patch_top_left_x, coordinates[:, 0] < patch_top_left_x + self.patch_width),
-                            np.logical_and(coordinates[:, 1] >= patch_top_left_y, coordinates[:, 1] < patch_top_left_y + self.patch_height)
+                        coordinates = numpy.array(coordinates, dtype=numpy.float32)
+                        within_patch = numpy.logical_and(
+                            numpy.logical_and(coordinates[:, 0] >= patch_top_left_x, coordinates[:, 0] < patch_top_left_x + self.patch_width),
+                            numpy.logical_and(coordinates[:, 1] >= patch_top_left_y, coordinates[:, 1] < patch_top_left_y + self.patch_height)
                         )
-                        if np.any(within_patch):
-                            shifted_coordinates = coordinates - np.array([patch_top_left_x, patch_top_left_y])
+                        if numpy.any(within_patch):
+                            shifted_coordinates = coordinates - numpy.array([patch_top_left_x, patch_top_left_y])
                             mirrored_coordinates = shifted_coordinates.copy()
                             mirrored_coordinates[:, 1] = self.patch_height - shifted_coordinates[:, 1]
 
                             shifted_coordinates = mirrored_coordinates.astype(int)
 
-                            pil_mask = Image.new("RGB", (self.patch_width, self.patch_height), (0, 0, 0))
-                            draw = ImageDraw.Draw(pil_mask)
+                            pil_mask = PIL.Image.new("RGB", (self.patch_width, self.patch_height), (0, 0, 0))
+                            draw = PIL.ImageDraw.Draw(pil_mask)
                             draw.polygon(shifted_coordinates.flatten().tolist(), outline=(255, 255, 255), fill=(255, 255, 255))
 
                             mask_tensor = to_tensor(pil_mask)
@@ -159,8 +160,8 @@ class PatchMaskGenerator:
 
                             mirrored_center_y = self.patch_height - local_center_y
 
-                            pil_mask = Image.new("RGB", (self.patch_width, self.patch_height), (0, 0, 0))
-                            draw = ImageDraw.Draw(pil_mask)
+                            pil_mask = PIL.Image.new("RGB", (self.patch_width, self.patch_height), (0, 0, 0))
+                            draw = PIL.ImageDraw.Draw(pil_mask)
                             draw.ellipse(
                                 (local_center_x - radius, mirrored_center_y - radius,
                                  local_center_x + radius, mirrored_center_y + radius),
@@ -183,25 +184,25 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Generate multiclass vessel masks for WSI patches.")
     parser.add_argument(
         "--annotations-csv",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "Dataset" / "Vascular Structure Model" / "Annotations_1.csv",
         help="Path to the annotations CSV file.",
     )
     parser.add_argument(
         "--image-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "patches",
         help="Directory containing extracted patches.",
     )
     parser.add_argument(
         "--mask-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "vessel_masks",
         help="Directory to save generated mask images.",
     )
     parser.add_argument(
         "--slide-path",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT
         / "Training WSIs"
         / "SSES2021 10 LIVER 12 7 21_J-21-153_4_Pig_GS 1-10000 + PSR_RUN12__Liver LL 0h_VAB.ndpi",

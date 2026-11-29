@@ -1,11 +1,11 @@
 import argparse
 import os
-from pathlib import Path
-import numpy as np
+import pathlib
+import numpy
 import openslide
-from PIL import Image
+import PIL.Image
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
     / "materials"
@@ -38,8 +38,8 @@ class PatchExtractor:
         print(f"Final padded patch size (multiple of 32): {self.target_patch_width} x {self.target_patch_height}")
         print(f"Patch width factor: {self.patch_width_factor}, Patch height factor: {self.patch_height_factor}")
 
-        self.num_patches_x = int(np.ceil(self.width / self.patch_width))
-        self.num_patches_y = int(np.ceil(self.height / self.patch_height))
+        self.num_patches_x = int(numpy.ceil(self.width / self.patch_width))
+        self.num_patches_y = int(numpy.ceil(self.height / self.patch_height))
         self.patch_count = 1
 
     def _get_largest_factor_in_range(self, value, min_val, max_val):
@@ -64,7 +64,7 @@ class PatchExtractor:
                 region = self.slide.read_region((x, y), 0, (region_width, region_height)).convert("RGB")
 
                 # Pad the region to match the final target size
-                padded_region = Image.new("RGB", (self.target_patch_width, self.target_patch_height), color=(0, 0, 0))
+                padded_region = PIL.Image.new("RGB", (self.target_patch_width, self.target_patch_height), color=(0, 0, 0))
                 padded_region.paste(region, (0, 0))
 
                 filename_uncompressed = os.path.join(self.output_folder, f'patch_{self.patch_count}.tiff')
@@ -80,7 +80,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Extract WSI patches for the vessel segmentation model.")
     parser.add_argument(
         "--slide-path",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT
         / "Testing WSIs"
         / "testndp"
@@ -89,7 +89,7 @@ def parse_args():
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "patches",
         help="Directory to save extracted TIFF patches.",
     )

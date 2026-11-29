@@ -1,33 +1,33 @@
 import argparse
 import os
 import logging
-from pathlib import Path
-from PIL import Image
-import numpy as np
+import pathlib
+import PIL.Image
+import numpy
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Blend vessel and lobule segmentation masks.")
     parser.add_argument(
         "--vessel-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "vessel_pred",
         help="Directory containing predicted vessel masks.",
     )
     parser.add_argument(
         "--lobule-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "lobule_pred",
         help="Directory containing predicted lobule masks.",
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "blended",
         help="Directory to save blended mask images.",
     )
@@ -52,21 +52,21 @@ def main():
 
             try:
                 # Open and convert to RGB
-                img1 = Image.open(file1).convert("RGB")
-                img2 = Image.open(file2).convert("RGB")
+                img1 = PIL.Image.open(file1).convert("RGB")
+                img2 = PIL.Image.open(file2).convert("RGB")
                 if img1.size != img2.size:
                     logger.warning(f"Skipping {filename}: Image sizes do not match")
                     skipped_count += 1
                     continue
 
-                arr1 = np.array(img1)
-                arr2 = np.array(img2)
+                arr1 = numpy.array(img1)
+                arr2 = numpy.array(img2)
 
-                mask = ~np.all(arr1 == [255, 255, 255], axis=-1)
+                mask = ~numpy.all(arr1 == [255, 255, 255], axis=-1)
 
-                blended = np.where(mask[..., None], arr1, arr2)
+                blended = numpy.where(mask[..., None], arr1, arr2)
 
-                result_img = Image.fromarray(blended.astype('uint8'))
+                result_img = PIL.Image.fromarray(blended.astype('uint8'))
                 result_img.save(os.path.join(output_path, filename))
 
                 processed_count += 1

@@ -1,14 +1,14 @@
 import argparse
 import os
 import sys
-from pathlib import Path
+import pathlib
 import torch
-from PIL import Image
-import numpy as np
-from torchvision import transforms
-import matplotlib.pyplot as plt
+import PIL.Image
+import numpy
+import torchvision.transforms
+import matplotlib.pyplot
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATASET_ROOT = (
     PROJECT_ROOT.parents[1]
     / "materials"
@@ -19,7 +19,7 @@ LOBULE_MODEL_DIR = PROJECT_ROOT / "Data Modeling" / "Lobule Model"
 if str(LOBULE_MODEL_DIR) not in sys.path:
     sys.path.insert(0, str(LOBULE_MODEL_DIR))
 
-from ModelL import BinaryUNet
+import ModelL
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -33,12 +33,12 @@ def save_colored_masks(predicted_mask, original_size, output_dir, file_name):
     os.makedirs(output_dir, exist_ok=True)
 
     h, w = predicted_mask.shape
-    rgb_mask = np.zeros((h, w, 3), dtype=np.uint8)
+    rgb_mask = numpy.zeros((h, w, 3), dtype=numpy.uint8)
 
     for class_idx, rgb in class_to_rgb.items():
         rgb_mask[predicted_mask == class_idx] = rgb
 
-    mask_image = Image.fromarray(rgb_mask).resize(original_size, resample=Image.NEAREST)
+    mask_image = PIL.Image.fromarray(rgb_mask).resize(original_size, resample=PIL.Image.NEAREST)
     mask_image.save(os.path.join(output_dir, file_name), format="TIFF")
 
 def convert_black_to_white(mask_dir):
@@ -51,15 +51,15 @@ def convert_black_to_white(mask_dir):
     for mask_file in mask_files:
         try:
             mask_path = os.path.join(mask_dir, mask_file)
-            mask = Image.open(mask_path)
-            mask_array = np.array(mask)
+            mask = PIL.Image.open(mask_path)
+            mask_array = numpy.array(mask)
             
             # Find black pixels (0,0,0) and convert to white (255,255,255)
-            black_pixels = np.all(mask_array == [0,0,0], axis=-1)
+            black_pixels = numpy.all(mask_array == [0,0,0], axis=-1)
             mask_array[black_pixels] = [255, 255, 255]
             
             # Save the modified mask
-            processed_mask = Image.fromarray(mask_array)
+            processed_mask = PIL.Image.fromarray(mask_array)
             processed_mask.save(mask_path)
             processed_count += 1
             
@@ -76,19 +76,19 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run lobule segmentation BinaryUNet inference on WSI patches.")
     parser.add_argument(
         "--input-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "patches",
         help="Directory containing input patch images.",
     )
     parser.add_argument(
         "--output-dir",
-        type=Path,
+        type=pathlib.Path,
         default=PROJECT_ROOT / "outputs" / "lobule_pred",
         help="Directory to save predicted lobule mask images.",
     )
     parser.add_argument(
         "--model-path",
-        type=Path,
+        type=pathlib.Path,
         default=DATASET_ROOT / "Models" / "LobuleModel.pth",
         help="Path to the trained lobule model checkpoint.",
     )
@@ -111,7 +111,7 @@ def main():
 
     os.makedirs(output_masks_path, exist_ok=True)
 
-    model = BinaryUNet(n_channels=3)
+    model = ModelL.BinaryUNet(n_channels=3)
     
     try:
         checkpoint = torch.load(model_path, map_location=device)
@@ -129,9 +129,9 @@ def main():
     model.to(device)
     model.eval()
     
-    test_transform = transforms.Compose([
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406],
+    test_transform = torchvision.transforms.Compose([
+        torchvision.transforms.ToTensor(),
+        torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406],
                            std=[0.229, 0.224, 0.225])
     ])
 
@@ -153,19 +153,19 @@ def main():
     with torch.no_grad():
         for i, image_path in enumerate(image_paths):
             try:
-                original_image = Image.open(image_path)
+                original_image = PIL.Image.open(image_path)
                 original_size = original_image.size 
 
                 image = original_image.convert("RGB")
                 image_tensor = test_transform(image).unsqueeze(0).to(device) 
 
                 output = model(image_tensor)
-                pred_mask = (output.squeeze(0).squeeze(0) > 0.5).cpu().numpy().astype(np.uint8)
+                pred_mask = (output.squeeze(0).squeeze(0) > 0.5).cpu().numpy().astype(numpy.uint8)
 
                 # Debug: print unique values
                 if i % 10 == 0:
                     print(f"Processing image {i+1}/{len(image_paths)}: {os.path.basename(image_path)}")
-                    print(f"Unique values in prediction: {np.unique(pred_mask)}")
+                    print(f"Unique values in prediction: {numpy.unique(pred_mask)}")
 
                 base_name = os.path.basename(image_path)
                 file_name = f"mask_{base_name}"
